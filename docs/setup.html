@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Salesforce JDBC Driver — Setup &amp; Configuration Guide</title>
+<style>
+  :root{
+    --bg:#ffffff;
+    --bg-alt:#f6f7f9;
+    --sidebar-bg:#fbfbfd;
+    --border:#e3e6ea;
+    --text:#1d2129;
+    --text-muted:#5b6472;
+    --accent:#2f6fed;
+    --accent-dark:#1c4fc0;
+    --accent-bg:#eaf2ff;
+    --code-bg:#1c2331;
+    --code-text:#e7ebf3;
+    --code-muted:#8a93a6;
+    --warn-bg:#fff8e6; --warn-border:#e8c15a; --warn-text:#7a5b00;
+    --danger-bg:#fdecec; --danger-border:#e0796f; --danger-text:#8a1f12;
+    --info-bg:#eaf2ff; --info-border:#7fa8f0; --info-text:#1c4fc0;
+    --good-bg:#eafbf1; --good-border:#63c992; --good-text:#126b3e;
+    --radius:8px;
+    --sidebar-w:300px;
+    --font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    --font-mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    font-family:var(--font-sans);
+    color:var(--text);
+    background:var(--bg);
+    font-size:15.5px;
+    line-height:1.65;
+  }
+  a{color:var(--accent);text-decoration:none;}
+  a:hover{text-decoration:underline;}
+  code{
+    font-family:var(--font-mono);
+    font-size:0.88em;
+    background:var(--bg-alt);
+    border:1px solid var(--border);
+    padding:0.1em 0.4em;
+    border-radius:4px;
+    color:#b8433f;
+  }
+  pre code{
+    border:none;
+    padding:0;
+    background:transparent;
+    color:inherit;
+  }
+  h1,h2,h3,h4{
+    font-weight:650;
+    line-height:1.25;
+    scroll-margin-top:24px;
+  }
+  h1{font-size:1.9rem;}
+  h2{
+    font-size:1.5rem;
+    margin-top:3em;
+    padding-top:0.4em;
+    border-top:1px solid var(--border);
+  }
+  main > section:first-of-type h2{border-top:none;margin-top:0;}
+  h3{font-size:1.15rem;margin-top:2.2em;}
+  h4{font-size:1rem;margin-top:1.6em;}
+  p{color:var(--text);}
+  .lead{color:var(--text-muted);font-size:1.08rem;}
+  .muted{color:var(--text-muted);}
+
+  /* Layout */
+  #sidebar{
+    position:fixed;top:0;left:0;bottom:0;width:var(--sidebar-w);
+    overflow-y:auto;
+    background:var(--sidebar-bg);
+    border-right:1px solid var(--border);
+    padding:28px 22px 60px;
+    z-index:20;
+  }
+  #sidebar .brand{margin-bottom:22px;}
+  #sidebar .brand h1{font-size:1.15rem;margin:0 0 4px;}
+  #sidebar .brand .tagline{font-size:0.85rem;color:var(--text-muted);}
+  .badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;}
+  .badge{
+    font-size:0.68rem;font-weight:600;letter-spacing:.02em;
+    padding:3px 8px;border-radius:999px;
+    background:var(--accent-bg);color:var(--accent-dark);
+    border:1px solid #cfe0fb;
+    white-space:nowrap;
+  }
+  .badge.verified{background:var(--good-bg);color:var(--good-text);border-color:var(--good-border);}
+
+  nav#toc ul{list-style:none;margin:0;padding:0;}
+  nav#toc > ul > li{margin-bottom:2px;}
+  nav#toc ul ul{padding-left:14px;margin-top:2px;margin-bottom:8px;}
+  nav#toc a{
+    display:block;
+    padding:5px 10px;
+    border-radius:6px;
+    color:var(--text-muted);
+    font-size:0.87rem;
+    text-decoration:none;
+  }
+  nav#toc > ul > li > a{font-weight:600;color:var(--text);margin-top:10px;}
+  nav#toc a:hover{background:var(--bg-alt);color:var(--text);}
+  nav#toc a.active{background:var(--accent-bg);color:var(--accent-dark);font-weight:600;}
+
+  main{
+    margin-left:var(--sidebar-w);
+    padding:48px 64px 120px;
+    max-width:880px;
+  }
+  .page-header{margin-bottom:2.5em;}
+  .page-header h1{font-size:2.1rem;margin-bottom:.3em;}
+
+  table{
+    width:100%;
+    border-collapse:collapse;
+    margin:1.4em 0;
+    font-size:0.92rem;
+  }
+  th,td{
+    text-align:left;
+    padding:9px 12px;
+    border-bottom:1px solid var(--border);
+    vertical-align:top;
+  }
+  thead th{
+    background:var(--bg-alt);
+    font-size:0.78rem;
+    text-transform:uppercase;
+    letter-spacing:.04em;
+    color:var(--text-muted);
+    border-bottom:1px solid var(--border);
+  }
+  tbody tr:hover{background:var(--bg-alt);}
+  td code, th code{white-space:nowrap;}
+
+  .codewrap{position:relative;margin:1.2em 0;}
+  pre{
+    background:var(--code-bg);
+    color:var(--code-text);
+    padding:16px 18px;
+    border-radius:var(--radius);
+    overflow-x:auto;
+    font-size:0.85rem;
+    line-height:1.55;
+    margin:0;
+  }
+  .codewrap .lang{
+    position:absolute;top:0;left:14px;
+    transform:translateY(-50%);
+    background:var(--code-bg);
+    color:var(--code-muted);
+    font-size:0.68rem;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    padding:1px 8px;
+    border-radius:4px;
+  }
+  .copy-btn{
+    position:absolute;top:10px;right:10px;
+    background:#2c3547;color:#c7cede;
+    border:1px solid #3a4458;
+    border-radius:6px;
+    font-size:0.72rem;
+    padding:4px 9px;
+    cursor:pointer;
+    font-family:var(--font-sans);
+  }
+  .copy-btn:hover{background:#374056;}
+  .copy-btn.copied{background:var(--good-border);color:#08351f;border-color:var(--good-border);}
+
+  .callout{
+    border-left:4px solid var(--info-border);
+    background:var(--info-bg);
+    border-radius:0 6px 6px 0;
+    padding:12px 16px;
+    margin:1.4em 0;
+  }
+  .callout p:last-child{margin-bottom:0;}
+  .callout p:first-child{margin-top:0;}
+  .callout .tag{
+    display:inline-block;
+    font-size:0.68rem;font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;
+    margin-bottom:6px;
+    color:var(--info-text);
+  }
+  .callout.warn{border-color:var(--warn-border);background:var(--warn-bg);}
+  .callout.warn .tag{color:var(--warn-text);}
+  .callout.danger{border-color:var(--danger-border);background:var(--danger-bg);}
+  .callout.danger .tag{color:var(--danger-text);}
+  .callout.good{border-color:var(--good-border);background:var(--good-bg);}
+  .callout.good .tag{color:var(--good-text);}
+
+  .req{font-size:0.72rem;font-weight:700;padding:1px 7px;border-radius:4px;letter-spacing:.03em;}
+  .req.yes{background:#fdecec;color:#a3261a;}
+  .req.no{background:#eef1f5;color:#5b6472;}
+  .req.cond{background:#fff3d9;color:#8a5b00;}
+
+  .grid-cards{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:1.4em 0;}
+  .card{border:1px solid var(--border);border-radius:8px;padding:16px 18px;background:var(--bg-alt);}
+  .card h4{margin:0 0 8px;font-size:0.95rem;}
+  .card p{margin:0;font-size:0.88rem;color:var(--text-muted);}
+
+  #menu-toggle{display:none;}
+  .menu-btn{
+    display:none;position:fixed;top:14px;left:14px;z-index:30;
+    background:var(--text);color:#fff;border:none;border-radius:6px;
+    padding:8px 12px;font-size:0.85rem;cursor:pointer;
+  }
+  footer{
+    margin-left:var(--sidebar-w);
+    padding:28px 64px 60px;
+    color:var(--text-muted);
+    font-size:0.85rem;
+    border-top:1px solid var(--border);
+  }
+
+  @media (max-width: 960px){
+    #sidebar{
+      transform:translateX(-100%);
+      transition:transform .2s ease;
+      box-shadow:2px 0 16px rgba(0,0,0,.15);
+    }
+    #menu-toggle:checked ~ #sidebar{transform:translateX(0);}
+    .menu-btn{display:block;}
+    main,footer{margin-left:0;padding-left:24px;padding-right:24px;}
+    .grid-cards{grid-template-columns:1fr;}
+  }
+</style>
+</head>
+<body>
+
+<input type="checkbox" id="menu-toggle">
+<label for="menu-toggle" class="menu-btn">Menu</label>
+
+<label for="menu-toggle" style="position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:15;display:none;" id="scrim"></label>
+
+<nav id="sidebar">
+  <div class="brand">
+    <h1>Salesforce JDBC Driver</h1>
+    <div class="tagline">Setup &amp; Configuration Guide</div>
+    <div class="badges">
+      <span class="badge">Java 17+</span>
+      <span class="badge">API v62.0</span>
+      <span class="badge">Driver 0.1.0-SNAPSHOT</span>
+      <span class="badge verified">Verified against source 2026-07-02</span>
+    </div>
+  </div>
+  <div id="toc"></div>
+</nav>
+
+<main id="content">
+
+<div class="page-header">
+  <h1>Salesforce JDBC Driver</h1>
+  <p class="lead">A practical, source-verified guide to installing, connecting, and tuning <code>com.varelma.salesforce.jdbc</code> — covering every connection property, all three OAuth flows, connection pooling, Bulk API 2.0, streaming, DDL, and callable statements.</p>
+</div>
+
+<div class="callout good">
+  <span class="tag">How this guide was built</span>
+  <p>Every property, default, and error message on this page was independently re-verified by reading the driver's current source (not just prior documentation). Where the project's README made a claim that no longer matches the code — e.g. the vault file's encryption status, one LEFT JOIN example, and the INTERSECT/EXCEPT limitation — this guide calls it out explicitly in a <strong>Corrected</strong> callout rather than repeating it.</p>
+</div>
+
+<section id="overview">
+<h2>1. Overview</h2>
+<p><code>salesforce-jdbc</code> is a pure-Java, zero-dependency JDBC driver that translates standard SQL into Salesforce Object Query Language (SOQL) and executes it against the Salesforce REST API. It works with any JDBC-compatible tool — DBeaver, IntelliJ DataGrip, DbVisualizer, SQuirreL SQL — or directly from a Java application.</p>
+<p>This guide is scoped to <strong>setup and configuration</strong>: getting connected, choosing an auth flow, wiring up pooling, and tuning Bulk API / streaming behavior. It does not re-document the SQL surface (JOINs, CASE, MERGE, etc.) except where a configuration choice changes how a query executes.</p>
+</section>
+
+<section id="requirements">
+<h2>2. Requirements</h2>
+<ul>
+  <li><strong>Java 17</strong> or later (the driver is compiled with <code>--release 17</code>).</li>
+  <li>A Salesforce org with API access enabled.</li>
+  <li>A Connected App configured with OAuth (Consumer Key / Consumer Secret), or a Connected App configured for JWT Bearer / Client Credentials if you're using those flows instead.</li>
+</ul>
+</section>
+
+<section id="installation">
+<h2>3. Installation</h2>
+<p>Build the driver JAR from source:</p>
+<div class="codewrap"><span class="lang">bash</span><button class="copy-btn">Copy</button><pre><code>git clone https://github.com/varelma/salesforce-jdbc.git
+cd salesforce-jdbc
+mvn clean package</code></pre></div>
+<p>The JAR is produced at <code>target/salesforce-jdbc-0.1.0-SNAPSHOT.jar</code>. Add it to your application's classpath, or point your SQL client's driver manager at it (see <a href="#tool-setup">Tool-Specific Setup</a>).</p>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p>There is no Maven Central artifact yet — the driver must be built from source and referenced as a local/system-scope JAR, or installed into a local/private Maven repository.</p>
+</div>
+</section>
+
+<section id="quick-start">
+<h2>4. Quick Start</h2>
+<p>The driver self-registers with <code>DriverManager</code> the moment its class is loaded on the classpath — no explicit <code>Class.forName(...)</code> call is required on Java's ServiceLoader-based JDBC 4.x drivers, though it's harmless to include for portability.</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>import java.sql.*;
+import java.util.Properties;
+
+Properties props = new Properties();
+props.setProperty("clientId",      "YOUR_CONNECTED_APP_CLIENT_ID");
+props.setProperty("clientSecret",  "YOUR_CONNECTED_APP_CLIENT_SECRET");
+props.setProperty("username",      "you@example.com");
+props.setProperty("password",      "yourPassword");
+props.setProperty("securityToken", "yourSecurityToken");
+props.setProperty("loginUrl",      "https://login.salesforce.com");
+props.setProperty("authFlow",      "password");
+
+try (Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);
+     Statement stmt = conn.createStatement();
+     ResultSet rs = stmt.executeQuery("SELECT Id, Name FROM Account LIMIT 10")) {
+
+    while (rs.next()) {
+        System.out.println(rs.getString("Id") + " - " + rs.getString("Name"));
+    }
+}</code></pre></div>
+<div class="callout warn">
+  <span class="tag">Gotcha</span>
+  <p><code>DriverManager.getConnection(...)</code> <strong>blocks synchronously on a full OAuth round-trip</strong> — authentication happens eagerly inside the connection constructor, not lazily on first query. A slow or unreachable login endpoint will make the call to <code>getConnection()</code> itself hang or throw, not your first <code>executeQuery()</code>.</p>
+</div>
+</section>
+
+<section id="jdbc-url">
+<h2>5. JDBC URL Format</h2>
+<p>The driver accepts any URL starting with the literal prefix <code>jdbc:salesforce:</code> (case-sensitive; anything else causes <code>acceptsURL()</code> to return <code>false</code>, so <code>DriverManager</code> silently skips this driver rather than erroring).</p>
+<table>
+<thead><tr><th>Form</th><th>Behavior</th></tr></thead>
+<tbody>
+<tr><td><code>jdbc:salesforce:</code></td><td>Recommended form. All configuration comes from the <code>Properties</code> object — this is the form used throughout this guide and by <code>SalesforceDataSource</code> internally.</td></tr>
+<tr><td><code>jdbc:salesforce:https://mycompany.my.salesforce.com</code></td><td>The URL suffix is used as <code>loginUrl</code> <strong>only if</strong> the <code>Properties</code> object does not already contain a <code>loginUrl</code> entry. An explicit <code>loginUrl</code> property always wins.</td></tr>
+</tbody>
+</table>
+<p>If a URL suffix is present and does not start with <code>https://</code> (checked case-insensitively), the driver throws immediately, before attempting authentication:</p>
+<div class="codewrap"><span class="lang">text</span><button class="copy-btn">Copy</button><pre><code>SQLException: JDBC URL host must start with https:// : &lt;host&gt;</code></pre></div>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p>The URL string is never parsed for embedded <code>?key=value</code> query parameters — that syntax is not supported. All properties beyond the optional login host must go through the <code>java.util.Properties</code> argument.</p>
+</div>
+</section>
+
+<section id="connection-properties">
+<h2>6. Connection Properties Reference</h2>
+<p>This table lists every property the driver actually reads from <code>Properties</code>, verified directly against source — including two that are not mentioned in the project README.</p>
+<table>
+<thead><tr><th>Property</th><th>Required</th><th>Default</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td><code>clientId</code></td><td><span class="req yes">Yes</span></td><td>—</td><td>OAuth Connected App consumer key. Required by all three auth flows.</td></tr>
+<tr><td><code>clientSecret</code></td><td><span class="req cond">Conditional</span></td><td>—</td><td>OAuth consumer secret. Required for <code>password</code> and <code>client_credentials</code>; not used for <code>jwt</code>.</td></tr>
+<tr><td><code>username</code></td><td><span class="req cond">Conditional</span></td><td>—</td><td>Salesforce username. Required for <code>password</code> and <code>jwt</code> (used as the JWT <code>sub</code> claim); not used for <code>client_credentials</code>.</td></tr>
+<tr><td><code>password</code></td><td><span class="req cond">Conditional</span></td><td>—</td><td>Salesforce user password. Required only for the <code>password</code> flow.</td></tr>
+<tr><td><code>securityToken</code></td><td><span class="req no">No</span></td><td><code>""</code></td><td>Appended <strong>directly</strong> to the password (no separator) before the password-flow grant is sent.</td></tr>
+<tr><td><code>privateKey</code></td><td><span class="req cond">Conditional</span></td><td>—</td><td>PEM-encoded <strong>PKCS#8</strong> RSA private key. Required for the <code>jwt</code> flow only. PKCS#1 keys are not accepted — see <a href="#auth-jwt">JWT Bearer Flow</a>.</td></tr>
+<tr><td><code>loginUrl</code></td><td><span class="req no">No</span></td><td><code>https://login.salesforce.com</code></td><td>OAuth login/token host. Use <code>https://test.salesforce.com</code> for sandboxes.</td></tr>
+<tr><td><code>authFlow</code></td><td><span class="req no">No</span></td><td><code>password</code></td><td>One of <code>password</code>, <code>jwt</code>, <code>client_credentials</code> (case-insensitive). <strong>An unrecognized value silently falls back to <code>password</code></strong> rather than raising an error — double-check spelling.</td></tr>
+<tr><td><code>loginTimeout</code></td><td><span class="req no">No</span></td><td>unset (no timeout)</td><td>Connect timeout in whole seconds, applied to the shared HTTP client. <strong>Not documented elsewhere</strong> — see the callout below for why it matters more than its name suggests.</td></tr>
+<tr><td><code>streaming</code></td><td><span class="req no">No</span></td><td><code>false</code></td><td>Set to <code>true</code> for memory-efficient, forward-only streaming of large result sets. See <a href="#streaming">Streaming</a>.</td></tr>
+<tr><td><code>useBulkApi</code></td><td><span class="req no">No</span></td><td><code>false</code></td><td>Set to <code>true</code> to route large DML operations through Bulk API 2.0. See <a href="#bulk-api">Bulk API 2.0</a>.</td></tr>
+<tr><td><code>bulkThreshold</code></td><td><span class="req no">No</span></td><td><code>200</code></td><td>Row count <strong>strictly greater than</strong> which Bulk API is used (only when <code>useBulkApi=true</code>). Exactly 200 rows still uses the interactive API.</td></tr>
+<tr><td><code>bulkPollIntervalMs</code></td><td><span class="req no">No</span></td><td><code>2000</code></td><td>Milliseconds between Bulk API job status polls.</td></tr>
+<tr><td><code>bulkMaxPollMs</code></td><td><span class="req no">No</span></td><td><code>300000</code> (5 min, built-in)</td><td><strong>Not documented anywhere else.</strong> Overrides the ceiling on how long the driver polls a Bulk job before giving up with <code>SQLTimeoutException</code>. Only positive values override the built-in 5-minute default.</td></tr>
+</tbody>
+</table>
+
+<div class="callout warn">
+  <span class="tag">Gotcha — <code>loginTimeout</code> is not just for login</span>
+  <p>This property sets the connect timeout on the connection's single shared <code>HttpClient</code> instance, which is reused for <em>every</em> HTTP call the connection ever makes — not only the initial OAuth token request. Setting <code>loginTimeout=5</code> bounds the TCP/TLS connect phase of every query, DML call, and Bulk API request for the connection's entire lifetime. Values are parsed with <code>Integer.parseInt(value.trim())</code>; anything unparsable or ≤ 0 is silently ignored (no exception), leaving the JVM/OS default in effect.</p>
+</div>
+
+<div class="callout">
+  <span class="tag">Corrected</span>
+  <p>The project README's connection-properties table omits <code>loginTimeout</code> and <code>bulkMaxPollMs</code> entirely, even though both are read directly by the connection constructor and by <code>SalesforceStatement</code> respectively. Both are included above.</p>
+</div>
+</section>
+
+<section id="authentication">
+<h2>7. Authentication</h2>
+<p>All three flows POST to the same token endpoint — <code>&lt;loginUrl&gt;/services/oauth2/token</code> — and share one safety check: the driver refuses to send credentials anywhere the resolved token URL isn't <code>https://</code>.</p>
+
+<div class="grid-cards">
+  <div class="card"><h4>Username / Password</h4><p>Simplest to set up. Best for development, testing, and quick scripts. Requires storing a user's password.</p></div>
+  <div class="card"><h4>JWT Bearer</h4><p>Server-to-server, no interactive user credentials. Best for production integrations and CI pipelines.</p></div>
+  <div class="card"><h4>Client Credentials</h4><p>Server-to-server with no user context at all. Simplest production setup when you don't need per-user data access.</p></div>
+</div>
+
+<h3 id="auth-password">7.1 Username / Password Flow</h3>
+<p>Default flow (<code>authFlow=password</code> or unset). The grant body concatenates <code>password</code> and <code>securityToken</code> with <strong>no separator</strong> — e.g. password <code>abc</code> + token <code>XYZ123</code> becomes <code>abcXYZ123</code>.</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>Properties props = new Properties();
+props.setProperty("clientId",       "3MVG9...");
+props.setProperty("clientSecret",   "1234567890ABCDEF");
+props.setProperty("username",       "integration@example.com");
+props.setProperty("password",       "yourPassword");
+props.setProperty("securityToken",  "yourSecurityToken");
+props.setProperty("loginUrl",       "https://login.salesforce.com");
+props.setProperty("authFlow",       "password");
+
+Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code></pre></div>
+<p>Required: <code>clientId</code>, <code>clientSecret</code>, <code>username</code>, <code>password</code>. Optional: <code>securityToken</code> (defaults to empty string — omit only if your org's trusted IP ranges cover the caller).</p>
+
+<h3 id="auth-jwt">7.2 JWT Bearer Flow</h3>
+<p>Requires only <code>clientId</code>, <code>username</code>, and <code>privateKey</code> — no client secret, no password.</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>Properties props = new Properties();
+props.setProperty("clientId",   "3MVG9...");
+props.setProperty("username",   "integration@example.com");
+props.setProperty("privateKey", Files.readString(Path.of("server.key.pem")));
+props.setProperty("loginUrl",   "https://login.salesforce.com");
+props.setProperty("authFlow",   "jwt");
+
+Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code></pre></div>
+<p>Under the hood, the driver builds a standard JWT bearer assertion:</p>
+<ul>
+  <li>Header: <code>{"alg":"RS256"}</code></li>
+  <li>Claims: <code>iss</code> = <code>clientId</code>, <code>sub</code> = <code>username</code>, <code>aud</code> = <code>loginUrl</code>, <code>exp</code> = now + 300 seconds (fixed, not configurable)</li>
+  <li>Signature: <code>SHA256withRSA</code></li>
+</ul>
+<div class="callout danger">
+  <span class="tag">Requirement — PKCS#8 only</span>
+  <p>The private key loader strips only the literal <code>-----BEGIN PRIVATE KEY-----</code> / <code>-----END PRIVATE KEY-----</code> markers. A <strong>PKCS#1</strong> key (header <code>-----BEGIN RSA PRIVATE KEY-----</code>, the default output of <code>openssl genrsa</code>) is not recognized and will fail with <code>IllegalArgumentException: Illegal base64 character 2d</code>. Convert it first:</p>
+</div>
+<div class="codewrap"><span class="lang">bash</span><button class="copy-btn">Copy</button><pre><code># Generate a new PKCS#8 key directly (recommended):
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out server.key.pem
+
+# Or convert an existing PKCS#1 key to PKCS#8:
+openssl pkcs8 -topk8 -nocrypt -in pkcs1-key.pem -out server.key.pem
+
+# Derive the matching public-key certificate for the Connected App's JWT config:
+openssl req -new -x509 -key server.key.pem -out server.crt -days 365</code></pre></div>
+<div class="callout">
+  <span class="tag">Corrected</span>
+  <p><code>SalesforceConnection.java</code>'s own class-level Javadoc comment (a stale doc comment, not user-facing behavior) claims the JWT flow needs <code>jwtKeystore</code>, <code>jwtKeystorePassword</code>, <code>jwtKeyPassword</code>, and <code>jwtSubject</code> properties. None of those property names exist anywhere in the implementation — the real, working set is <code>clientId</code> / <code>username</code> / <code>privateKey</code>, as shown above.</p>
+</div>
+
+<h3 id="auth-client-credentials">7.3 Client Credentials Flow</h3>
+<p>No user context at all — only <code>clientId</code> and <code>clientSecret</code>.</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>Properties props = new Properties();
+props.setProperty("clientId",     "3MVG9...");
+props.setProperty("clientSecret", "1234567890ABCDEF");
+props.setProperty("loginUrl",     "https://login.salesforce.com");
+props.setProperty("authFlow",     "client_credentials");
+
+Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code></pre></div>
+
+<h3 id="auth-choosing">7.4 Auth Flow Reference</h3>
+<table>
+<thead><tr><th>Flow</th><th>Required Properties</th><th>Typical Use</th></tr></thead>
+<tbody>
+<tr><td><code>password</code></td><td><code>clientId</code>, <code>clientSecret</code>, <code>username</code>, <code>password</code> (+ optional <code>securityToken</code>)</td><td>Development, testing, quick scripts</td></tr>
+<tr><td><code>jwt</code></td><td><code>clientId</code>, <code>username</code>, <code>privateKey</code> (PKCS#8 PEM)</td><td>Server-to-server, CI/CD, scheduled jobs</td></tr>
+<tr><td><code>client_credentials</code></td><td><code>clientId</code>, <code>clientSecret</code></td><td>Server-to-server integrations with no per-user context</td></tr>
+</tbody>
+</table>
+
+<div class="callout warn">
+  <span class="tag">Gotcha — token lifetime is a client-side guess</span>
+  <p>The driver does <strong>not</strong> read the OAuth response's <code>expires_in</code> field. After every successful authentication (any flow), it hardcodes a 2-hour (7200s) client-side expiry, then re-authenticates from scratch (not via a <code>refresh_token</code> grant — the driver never requests or stores one) once that assumed expiry passes, or reactively whenever a request comes back <code>HTTP 401</code>. This is fully transparent in normal use, but means a token revoked server-side won't be detected until the next request actually fails with 401.</p>
+</div>
+</section>
+
+<section id="vault-file">
+<h2>8. Credential Vault File</h2>
+<p>Instead of hardcoding credentials, load them from a vault file via <code>VaultReader</code>. The file format is decided purely by filename suffix:</p>
+<table>
+<thead><tr><th>Filename</th><th>Format</th></tr></thead>
+<tbody>
+<tr><td>anything ending in <code>.enc</code></td><td><strong>AES-256-GCM encrypted</strong> — 12-byte random IV, then GCM ciphertext with a 128-bit trailing auth tag. Key = <code>SHA-256(VAULT_KEY)</code>.</td></tr>
+<tr><td>any other name (e.g. <code>vault.json</code>)</td><td>Plain UTF-8 JSON, read as-is.</td></tr>
+</tbody>
+</table>
+
+<div class="callout danger">
+  <span class="tag">Corrected — this is the opposite of what the README says</span>
+  <p>The project README's "Known Limitations" section states the vault is "currently stored unencrypted" and lists encrypted vault storage as a future roadmap item. <strong>That is no longer true.</strong> <code>VaultReader</code> already implements full AES-256-GCM encryption for any path ending in <code>.enc</code>. Worse, the README's own vault example tells you to write <em>plaintext</em> JSON into a file literally named <code>vault.json.enc</code> — doing that will make the driver try to decrypt plaintext bytes as ciphertext, failing with one of the errors in the <a href="#troubleshooting">Troubleshooting</a> table below. Use the two variants below instead.</p>
+</div>
+
+<h3>8.1 Plaintext vault (no <code>.enc</code> suffix)</h3>
+<p>Default path when no path is given: <code>~/.vault/vault.json.enc</code> — but for a plaintext file, use a different name, e.g. <code>~/.vault/vault.json</code>:</p>
+<div class="codewrap"><span class="lang">json</span><button class="copy-btn">Copy</button><pre><code>{
+  "clientId": "YOUR_CLIENT_ID",
+  "clientSecret": "YOUR_CLIENT_SECRET",
+  "username": "you@example.com",
+  "password": "yourPassword",
+  "securityToken": "yourToken",
+  "loginUrl": "https://login.salesforce.com",
+  "authFlow": "password"
+}</code></pre></div>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>VaultReader vault = VaultReader.load("/path/to/vault.json"); // no .enc suffix → read as plain JSON
+
+Properties props = new Properties();
+props.setProperty("clientId",      vault.get("clientId"));
+props.setProperty("clientSecret",  vault.get("clientSecret"));
+props.setProperty("username",      vault.get("username"));
+props.setProperty("password",      vault.get("password"));
+props.setProperty("securityToken", vault.get("securityToken"));
+props.setProperty("loginUrl",      vault.get("loginUrl"));
+props.setProperty("authFlow",      vault.get("authFlow"));
+
+Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code></pre></div>
+
+<h3>8.2 Encrypted vault (<code>.enc</code> suffix)</h3>
+<p>Set the <code>VAULT_KEY</code> environment variable to a passphrase of your choosing — the driver derives the AES-256 key as <code>SHA-256(VAULT_KEY)</code>:</p>
+<div class="codewrap"><span class="lang">bash</span><button class="copy-btn">Copy</button><pre><code>export VAULT_KEY='a-long-random-passphrase-only-you-know'</code></pre></div>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>VaultReader vault = VaultReader.load(null); // defaults to ~/.vault/vault.json.enc
+// or VaultReader.load("/path/to/creds.enc") — any name ending in .enc</code></pre></div>
+<p>There's no public CLI for producing a compatible <code>.enc</code> file, but the format is a documented, standard recipe you can reproduce with the JDK's own <code>javax.crypto</code> APIs:</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+String vaultKey = System.getenv("VAULT_KEY");
+byte[] aesKey = MessageDigest.getInstance("SHA-256")
+    .digest(vaultKey.getBytes(StandardCharsets.UTF_8));
+
+byte[] iv = new byte[12];
+new SecureRandom().nextBytes(iv);
+
+Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new GCMParameterSpec(128, iv));
+byte[] plaintext = Files.readString(Path.of("vault.json")).getBytes(StandardCharsets.UTF_8);
+byte[] ciphertext = cipher.doFinal(plaintext); // GCM appends the 16-byte auth tag automatically
+
+byte[] out = new byte[iv.length + ciphertext.length];
+System.arraycopy(iv, 0, out, 0, iv.length);
+System.arraycopy(ciphertext, 0, out, iv.length, ciphertext.length);
+Files.write(Path.of("vault.json.enc"), out);</code></pre></div>
+<p>This produces exactly the <code>IV || ciphertext+tag</code> layout <code>VaultReader.decrypt()</code> expects: a 12-byte IV prefix followed by GCM ciphertext with its trailing 128-bit tag.</p>
+</section>
+
+<section id="connection-pooling">
+<h2>9. Connection Pooling &amp; DataSource</h2>
+<p><code>SalesforceDataSource</code> implements <code>javax.sql.DataSource</code> (and, transitively, <code>CommonDataSource</code> and <code>Wrapper</code>). It is a plain JavaBean with a public no-arg constructor, which is exactly what reflection-based pool libraries like HikariCP need.</p>
+
+<h3 id="datasource-bean">9.1 Bean Properties</h3>
+<table>
+<thead><tr><th>Setter</th><th>Getter</th><th>Default</th></tr></thead>
+<tbody>
+<tr><td><code>setClientId(String)</code></td><td><code>getClientId()</code></td><td><code>null</code></td></tr>
+<tr><td><code>setClientSecret(String)</code></td><td><code>getClientSecret()</code></td><td><code>null</code></td></tr>
+<tr><td><code>setUsername(String)</code></td><td><code>getUsername()</code></td><td><code>null</code></td></tr>
+<tr><td><code>setPassword(String)</code></td><td><code>getPassword()</code></td><td><code>null</code></td></tr>
+<tr><td><code>setSecurityToken(String)</code></td><td><code>getSecurityToken()</code></td><td><code>""</code></td></tr>
+<tr><td><code>setLoginUrl(String)</code></td><td><code>getLoginUrl()</code></td><td><code>https://login.salesforce.com</code></td></tr>
+<tr><td><code>setAuthFlow(String)</code></td><td><code>getAuthFlow()</code></td><td><code>password</code></td></tr>
+<tr><td><code>setPrivateKey(String)</code></td><td><code>getPrivateKey()</code></td><td><code>null</code></td></tr>
+<tr><td><code>setStreaming(boolean)</code></td><td><code>isStreaming()</code></td><td><code>false</code></td></tr>
+<tr><td><code>setUseBulkApi(boolean)</code></td><td><code>isUseBulkApi()</code></td><td><code>false</code></td></tr>
+<tr><td><code>setBulkThreshold(int)</code></td><td><code>getBulkThreshold()</code></td><td><code>200</code></td></tr>
+<tr><td><code>setBulkPollIntervalMs(int)</code></td><td><code>getBulkPollIntervalMs()</code></td><td><code>2000</code></td></tr>
+<tr><td><code>setLoginTimeout(int)</code></td><td><code>getLoginTimeout()</code></td><td><code>0</code> (no timeout)</td></tr>
+</tbody>
+</table>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p>Boolean properties use the JavaBean <code>is</code>-prefixed getter convention (<code>isStreaming()</code>, <code>isUseBulkApi()</code>), not <code>get</code> — this matters if you're wiring the bean up through a framework that does reflective property discovery.</p>
+</div>
+
+<h3 id="hikaricp">9.2 HikariCP</h3>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>HikariConfig config = new HikariConfig();
+config.setDataSourceClassName("com.varelma.salesforce.jdbc.SalesforceDataSource");
+config.addDataSourceProperty("clientId",       "YOUR_CLIENT_ID");
+config.addDataSourceProperty("clientSecret",   "YOUR_CLIENT_SECRET");
+config.addDataSourceProperty("username",       "you@example.com");
+config.addDataSourceProperty("password",       "yourPassword");
+config.addDataSourceProperty("securityToken",  "yourToken");
+config.addDataSourceProperty("loginUrl",       "https://login.salesforce.com");
+config.addDataSourceProperty("authFlow",       "password");
+config.addDataSourceProperty("useBulkApi",     "false");
+config.setMaximumPoolSize(10);
+
+HikariDataSource ds = new HikariDataSource(config);
+
+try (Connection conn = ds.getConnection();
+     Statement stmt = conn.createStatement();
+     ResultSet rs = stmt.executeQuery("SELECT Id, Name FROM Account LIMIT 5")) {
+    while (rs.next()) {
+        System.out.println(rs.getString("Name"));
+    }
+}</code></pre></div>
+
+<h3 id="c3p0">9.3 C3P0</h3>
+<p>C3P0's <code>ComboPooledDataSource</code> is typically wired to the driver class and JDBC URL directly, rather than to the <code>SalesforceDataSource</code> bean — connection properties go through <code>getProperties()</code>:</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>ComboPooledDataSource cpds = new ComboPooledDataSource();
+cpds.setDriverClass("com.varelma.salesforce.jdbc.SalesforceDriver");
+cpds.setJdbcUrl("jdbc:salesforce:");
+
+cpds.getProperties().setProperty("clientId",      "YOUR_CLIENT_ID");
+cpds.getProperties().setProperty("clientSecret",  "YOUR_CLIENT_SECRET");
+cpds.getProperties().setProperty("username",      "you@example.com");
+cpds.getProperties().setProperty("password",      "yourPassword");
+cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com");</code></pre></div>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p>This pattern (driver class + URL + properties) does not exercise the <code>SalesforceDataSource</code> bean at all — it's the standard <code>Driver</code>-based approach that any C3P0-compatible driver supports. If your pooling layer specifically requires a <code>DataSource</code> bean rather than a <code>Driver</code>, use the HikariCP-style <code>setDataSourceClassName</code> pattern instead where supported.</p>
+</div>
+
+<h3 id="jndi">9.4 JNDI</h3>
+<div class="callout warn">
+  <span class="tag">Limitation</span>
+  <p><code>SalesforceDataSource</code> implements neither <code>java.io.Serializable</code> nor <code>javax.naming.Referenceable</code>. JNDI providers that bind objects by serializing them or by dereferencing a <code>javax.naming.Reference</code> (common with file-based or LDAP JNDI providers) cannot bind a live instance. It works only with container mechanisms that construct the bean via reflection from configured properties (e.g. Tomcat-style <code>&lt;Resource&gt;</code> factories).</p>
+</div>
+
+<h3 id="connection-validation">9.5 Connection Validation</h3>
+<p><code>Connection.isValid(timeout)</code> issues a lightweight <code>GET /services/data/v62.0/limits</code> call through the connection's own request pipeline (so it also benefits from the automatic 401-retry). It returns <code>true</code> only on HTTP 200 — any exception, including a timeout, is caught and reported as <code>false</code> rather than thrown. A negative <code>timeout</code> argument throws <code>SQLException: Timeout value must not be negative</code>. This makes pool libraries like HikariCP able to detect and evict stale connections.</p>
+<div class="callout warn">
+  <span class="tag">Gotcha — <code>abort()</code> is not the same as <code>close()</code></span>
+  <p><code>Connection.abort(Executor)</code> only flips the connection's internal closed flag. Unlike <code>close()</code>, it does <strong>not</strong> close tracked child <code>Statement</code>s and does <strong>not</strong> shut down the underlying <code>HttpClient</code>. If your pool library forcibly evicts connections via <code>abort()</code> rather than <code>close()</code>, the connection's HTTP resources (selector thread, open sockets on Java 21+) are left unreleased.</p>
+</div>
+</section>
+
+<section id="tool-setup">
+<h2>10. Tool-Specific Setup</h2>
+
+<div class="callout warn">
+  <span class="tag">Applies to every tool below</span>
+  <p><code>getPropertyInfo()</code> always returns an empty array — the driver does not advertise its connection properties for auto-discovery. GUI clients that normally populate a property-editing form by introspecting the driver <strong>will show nothing</strong>. You must add each property (from the <a href="#connection-properties">reference table</a>) manually as a name/value pair.</p>
+</div>
+
+<h3 id="dbeaver">10.1 DBeaver</h3>
+<ol>
+  <li>Open <strong>Database → Driver Manager → New</strong>.</li>
+  <li>Set <strong>Driver Name</strong>: <code>Salesforce</code>; <strong>Class Name</strong>: <code>com.varelma.salesforce.jdbc.SalesforceDriver</code>; <strong>URL Template</strong>: <code>jdbc:salesforce:</code>.</li>
+  <li>Under the <strong>Libraries</strong> tab, click <strong>Add File</strong> and select <code>salesforce-jdbc-0.1.0-SNAPSHOT.jar</code>.</li>
+  <li>Click <strong>OK</strong>, then create a new connection using the Salesforce driver.</li>
+  <li>In the connection's <strong>Driver properties</strong> tab, add each required property from the <a href="#connection-properties">reference table</a> as a name/value pair (<code>clientId</code>, <code>clientSecret</code>, <code>username</code>, <code>password</code>, <code>securityToken</code>, <code>loginUrl</code>, <code>authFlow</code>).</li>
+</ol>
+
+<h3 id="datagrip">10.2 IntelliJ DataGrip</h3>
+<ol>
+  <li><strong>Data Source Properties → Drivers → +</strong> to add a custom driver.</li>
+  <li>Set <strong>Class</strong>: <code>com.varelma.salesforce.jdbc.SalesforceDriver</code>; add the JAR under <strong>Driver Files</strong>; set <strong>URL template</strong>: <code>jdbc:salesforce:</code>.</li>
+  <li>Create a new data source using this driver.</li>
+  <li>Open the data source's <strong>Advanced</strong> tab and add each connection property from the reference table as a custom key/value entry (DataGrip does not auto-discover driver properties any more than DBeaver does).</li>
+</ol>
+
+<h3 id="squirrel">10.3 SQuirreL SQL</h3>
+<ol>
+  <li><strong>Drivers → New Driver</strong>. Set <strong>Example URL</strong>: <code>jdbc:salesforce:</code>.</li>
+  <li>Under <strong>Extra Class Path</strong>, add the JAR, then click <strong>List Drivers</strong> and select <code>com.varelma.salesforce.jdbc.SalesforceDriver</code> as the driver class.</li>
+  <li>Create a new alias/connection using this driver.</li>
+  <li>In the connection's <strong>Properties</strong> tab, add each connection property as a name/value pair.</li>
+</ol>
+
+<h3 id="generic-java">10.4 Any Other JDBC Client</h3>
+<p>The common denominator across every tool: register (or point at) class <code>com.varelma.salesforce.jdbc.SalesforceDriver</code>, use URL <code>jdbc:salesforce:</code>, and supply the connection properties manually — since the driver never advertises them for auto-discovery.</p>
+</section>
+
+<section id="bulk-api">
+<h2>11. Bulk API 2.0 Configuration</h2>
+<p>For large data volumes, set <code>useBulkApi=true</code> to route large DML operations through Salesforce's asynchronous, CSV-based Bulk API 2.0 instead of the interactive REST/Composite APIs.</p>
+<div class="codewrap"><span class="lang">json</span><button class="copy-btn">Copy</button><pre><code>{
+  "clientId": "...",
+  "useBulkApi": "true",
+  "bulkThreshold": "200",
+  "bulkPollIntervalMs": "2000",
+  "bulkMaxPollMs": "600000"
+}</code></pre></div>
+<table>
+<thead><tr><th>Setting</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>useBulkApi=false</code> (default)</td><td>All DML uses interactive APIs (sObject REST + Composite API, 25 requests/round-trip).</td></tr>
+<tr><td><code>useBulkApi=true</code></td><td>DML affecting <strong>more than</strong> <code>bulkThreshold</code> rows (default 200) routes to Bulk API 2.0. At or below the threshold, interactive APIs are still used.</td></tr>
+</tbody>
+</table>
+<p>The full job lifecycle is managed for you: create job → upload CSV → close job → poll until <code>JobComplete</code> → collect results (or failed-row details).</p>
+
+<div class="callout warn">
+  <span class="tag">Gotcha — nulling a field in bulk UPDATE/UPSERT</span>
+  <p>Bulk API 2.0 treats an <em>empty</em> CSV field on update/upsert as "leave unchanged," not "set to null." To actually null a field, the driver serializes it as the literal sentinel token <code>#N/A</code> — this happens automatically for update/upsert, but it means a raw CSV export you hand-craft yourself must follow the same convention if you're replicating this behavior outside the driver.</p>
+</div>
+
+<div class="callout">
+  <span class="tag">Corrected</span>
+  <p>The README's "up to 150 MB per job" figure describes a <em>Salesforce platform</em> limit — the driver itself performs no size validation, chunking, or truncation on the CSV payload. If you exceed platform limits, the failure surfaces as whatever HTTP error Salesforce's Bulk API returns, not a driver-level check.</p>
+</div>
+
+<p>If a job doesn't reach a terminal state before <code>bulkMaxPollMs</code> elapses (5 minutes by default), the driver throws <code>SQLTimeoutException</code> and deliberately leaves the job running server-side rather than aborting it — aborting at that point would commit whatever partial data had already loaded while discarding the rest silently. Any other failure during upload/close/poll triggers a best-effort job abort.</p>
+</section>
+
+<section id="streaming">
+<h2>12. Streaming &amp; Fetch Size</h2>
+<p>For large result sets, enable streaming to keep only the current page of results in memory:</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>props.setProperty("streaming", "true");
+
+Statement stmt = conn.createStatement();
+stmt.setFetchSize(500); // clamped to 200–2000; sent as Sforce-Query-Options: batchSize=500
+ResultSet rs = stmt.executeQuery("SELECT Id, Name FROM Account");
+
+SalesforceResultSet sfRs = (SalesforceResultSet) rs;
+while (rs.next()) {
+    int total = sfRs.getTotalSize();        // -1 until the first page is parsed, then fixed
+    long consumed = sfRs.getRowsConsumed();  // increments once per next() call only
+    boolean more = sfRs.hasMorePages();
+}</code></pre></div>
+<table>
+<thead><tr><th>Mode</th><th>Memory</th><th>Scrolling</th></tr></thead>
+<tbody>
+<tr><td>Buffered (default)</td><td>All fetched pages retained</td><td>Full — <code>first()</code>, <code>absolute()</code>, <code>previous()</code>, etc. all work</td></tr>
+<tr><td>Streaming (<code>streaming=true</code>)</td><td>Only the current page retained; earlier pages are discarded as soon as the next page is fetched</td><td>Forward-only — scrolling methods throw <code>SQLException</code></td></tr>
+</tbody>
+</table>
+<p><code>setFetchSize(int)</code> is silently clamped to the 200–2000 range Salesforce allows (values below 200 are raised, above 2000 are lowered); it must be set on the <code>Statement</code> <em>before</em> calling <code>executeQuery()</code> to affect that query's initial page and all subsequent pages.</p>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p>Negative <code>fetchSize</code> behaves inconsistently between classes: <code>Statement.setFetchSize(-1)</code> throws <code>SQLException</code>, while <code>ResultSet.setFetchSize(-1)</code> silently does nothing. Stick to positive values on both.</p>
+</div>
+</section>
+
+<section id="ddl">
+<h2>13. DDL / Schema Configuration</h2>
+<p><code>CREATE TABLE</code>, <code>ALTER TABLE</code>, and <code>DROP TABLE</code> map to the Salesforce Tooling API. Custom object and field names must end in <code>__c</code>; the driver auto-appends the suffix if it's missing (a plain, case-sensitive check — <code>MyObject</code> becomes <code>MyObject__c</code>, <code>MyObject__c</code> is left alone).</p>
+
+<h4>SQL Type → Salesforce Field Type Mapping</h4>
+<table>
+<thead><tr><th>SQL Type</th><th>Salesforce Type</th><th>Actual behavior</th></tr></thead>
+<tbody>
+<tr><td><code>VARCHAR(n)</code>, n ≤ 255</td><td>Text</td><td>length = <code>max(1, n)</code> — <code>VARCHAR(0)</code> creates length 1, not 0.</td></tr>
+<tr><td><code>VARCHAR(n)</code>, n &gt; 255</td><td>Long Text Area</td><td>length = <code>min(n, 131072)</code> — silently clamped to Salesforce's cap, not passed through as-is.</td></tr>
+<tr><td><code>TEXT</code> / <code>CLOB</code></td><td>Long Text Area</td><td>length fixed at 32768, regardless of any declared length.</td></tr>
+<tr><td><code>INTEGER</code> / <code>INT</code> / <code>SMALLINT</code> / <code>BIGINT</code></td><td>Number</td><td>precision=18, scale=0, fixed (all four map identically).</td></tr>
+<tr><td><code>DECIMAL(p,s)</code> / <code>NUMERIC(p,s)</code></td><td>Number</td><td>Missing precision/scale default to 18/0. Precision clamped to max 18; scale clamped to max 17 and forced below precision. <code>DECIMAL(38,10)</code> silently becomes <code>Number(18,10)</code> — no error.</td></tr>
+<tr><td><code>FLOAT</code> / <code>DOUBLE</code></td><td>Number</td><td>precision=18, scale=2, fixed.</td></tr>
+<tr><td><code>BOOLEAN</code></td><td>Checkbox</td><td>If no <code>DEFAULT</code> is given, the driver auto-injects <code>defaultValue: false</code> — Salesforce requires Checkbox fields to declare one.</td></tr>
+<tr><td><code>DATE</code></td><td>Date</td><td>—</td></tr>
+<tr><td><code>TIMESTAMP</code> / <code>DATETIME</code></td><td>DateTime</td><td>—</td></tr>
+<tr><td><code>BLOB</code></td><td>Long Text Area</td><td>length fixed at 32768 (same treatment as TEXT/CLOB).</td></tr>
+<tr><td>Anything unrecognized</td><td>Text</td><td>Falls back to length 255.</td></tr>
+</tbody>
+</table>
+<div class="callout">
+  <span class="tag">Corrected</span>
+  <p>The project README's mapping table states <code>VARCHAR(n) &gt; 255</code> gets <code>length = n</code> unconditionally and omits <code>BIGINT</code> and <code>BLOB</code> entirely. The table above reflects the actual clamping logic and adds the missing rows.</p>
+</div>
+
+<h4>Constraints</h4>
+<p><code>PRIMARY KEY</code> columns get both <code>unique=true</code> and <code>externalId=true</code> on the underlying <code>CustomField</code> (making them usable as an Upsert external ID). <code>UNIQUE</code> columns get <code>unique=true</code> only. <code>FOREIGN KEY</code> constraints are parsed but not enforced — informational only.</p>
+
+<div class="codewrap"><span class="lang">sql</span><button class="copy-btn">Copy</button><pre><code>CREATE TABLE Product (
+    Name        VARCHAR(100) NOT NULL,
+    Price       DECIMAL(18, 2),
+    Quantity    INTEGER DEFAULT 0,
+    IsActive    BOOLEAN DEFAULT TRUE,
+    Description TEXT,
+    CreatedAt   TIMESTAMP,
+    PRIMARY KEY (Name)
+)</code></pre></div>
+
+<div class="callout warn">
+  <span class="tag">Gotcha — DDL is not transactional</span>
+  <p><code>CREATE TABLE</code> creates the custom object first, then adds fields one at a time. If a field fails partway through, the driver best-effort auto-drops the just-created object before propagating the original error — but this is not atomic against concurrent readers, and a compensating-drop failure is attached as a suppressed exception rather than replacing the original error. <code>ALTER TABLE</code> actions (when multiple are given in one statement) apply one at a time with no rollback; a failure partway through leaves earlier actions applied.</p>
+</div>
+<p><code>ALTER TABLE ... RENAME COLUMN</code> parses successfully but always throws at execution time — Salesforce does not support renaming custom fields:</p>
+<div class="codewrap"><span class="lang">text</span><button class="copy-btn">Copy</button><pre><code>SQLException: RENAME COLUMN is not supported by Salesforce. Drop and recreate the field instead.</code></pre></div>
+</section>
+
+<section id="callable-statements">
+<h2>14. Callable Statements (Apex REST)</h2>
+<p><code>CALL</code> and JDBC's <code>{call ...}</code> escape syntax both map to <code>POST /services/apexrest/{procedureName}</code>. The procedure name must match <code>^[a-zA-Z][a-zA-Z0-9_/]*$</code> (the allowed <code>/</code> supports nested Apex REST <code>urlMapping</code> paths).</p>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>CallableStatement cs = conn.prepareCall("{call AccountService(?, ?)}");
+cs.setString(1, "updateStatus");
+cs.setString(2, "Active");
+cs.execute(); // POST /services/apexrest/AccountService with {"args":["updateStatus","Active"]}
+
+String result = cs.getString(1);</code></pre></div>
+<div class="callout warn">
+  <span class="tag">Gotcha — <code>registerOutParameter</code> is a no-op</span>
+  <p>All six overloads of <code>registerOutParameter</code> do nothing — the JDBC-declared OUT type/position is entirely ignored. OUT values come purely from parsing the Apex REST JSON response body:</p>
+</div>
+<table>
+<thead><tr><th>Apex REST response body</th><th>Effect on OUT parameters</th></tr></thead>
+<tbody>
+<tr><td>A bare scalar, e.g. <code>"OK"</code> or <code>42</code></td><td>Populates index 1 only. <code>getString(2)</code> etc. return <code>null</code>.</td></tr>
+<tr><td>A JSON object, e.g. <code>{"status":"OK","id":"a01xx"}</code></td><td>Each top-level <strong>scalar</strong> field gets both a name (<code>getString("status")</code>) and the next sequential 1-based index in textual order. Nested object/array fields are silently skipped — and do not consume an index slot.</td></tr>
+<tr><td>A JSON array, e.g. <code>[{...},{...}]</code></td><td><strong>Not populated as OUT parameters at all.</strong> Use <code>execute()</code>/<code>executeQuery()</code>'s <code>ResultSet</code> instead.</td></tr>
+</tbody>
+</table>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p><code>getDate</code>/<code>getTime</code>/<code>getTimestamp</code> OUT accessors always throw <code>SQLFeatureNotSupportedException</code>, even though the corresponding IN setters work fine. Retrieve date/time OUT values via <code>getString(...)</code> and parse manually. Named-parameter setters (<code>setString(String name, ...)</code>) throw <code>SQLFeatureNotSupportedException</code> as well — only positional (<code>int</code> index) setters are supported, since the Apex REST body is a positional <code>{"args":[...]}</code> array.</p>
+</div>
+</section>
+
+<section id="troubleshooting">
+<h2>15. Troubleshooting &amp; Error Reference</h2>
+<p>Exact exception messages the driver raises, verified against source, so you can match on them confidently.</p>
+<table>
+<thead><tr><th>Symptom</th><th>Exact message</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>Missing required connection property</td><td><code>Failed to authenticate: Missing required property: &lt;key&gt;</code></td><td>Add the missing property for your chosen <code>authFlow</code> (see <a href="#auth-choosing">Auth Flow Reference</a>).</td></tr>
+<tr><td>Bad credentials / invalid grant</td><td><code>Failed to authenticate: Auth failed (HTTP 400): {...}</code></td><td>Check the embedded Salesforce error body — typically <code>invalid_grant</code> from a wrong password, revoked token, or misconfigured Connected App.</td></tr>
+<tr><td>OAuth response missing fields</td><td><code>Failed to authenticate: Auth response missing access_token</code> (or <code>instance_url</code>)</td><td>Usually indicates a misconfigured Connected App / OAuth policy rather than a client-side bug.</td></tr>
+<tr><td>Non-HTTPS token endpoint</td><td><code>Refusing to send credentials to a non-HTTPS token endpoint: &lt;url&gt;</code></td><td>Ensure <code>loginUrl</code> uses <code>https://</code>.</td></tr>
+<tr><td>Non-HTTPS URL-embedded host</td><td><code>JDBC URL host must start with https:// : &lt;host&gt;</code></td><td>Use <code>https://</code> in a <code>jdbc:salesforce:https://...</code> URL, or supply <code>loginUrl</code> as a property instead.</td></tr>
+<tr><td>Non-HTTPS instance URL from Salesforce</td><td><code>Instance URL must use HTTPS protocol</code></td><td>Extremely unlikely in practice; indicates an unusual org configuration.</td></tr>
+<tr><td>Malformed JWT private key (bad base64)</td><td><code>Illegal base64 character 2d</code></td><td>You supplied a PKCS#1 key. Convert with <code>openssl pkcs8 -topk8 -nocrypt</code> — see <a href="#auth-jwt">JWT Bearer Flow</a>.</td></tr>
+<tr><td>Malformed JWT private key (wrong DER structure)</td><td><code>InvalidKeySpecException: Unable to decode key</code></td><td>Confirm the key is a valid, unencrypted PKCS#8 RSA private key.</td></tr>
+<tr><td>Statement/Connection used after <code>close()</code></td><td><code>Connection is closed</code></td><td>Don't reuse a closed <code>Connection</code>/<code>Statement</code>; obtain a fresh one from your pool.</td></tr>
+<tr><td>Unsupported <code>addBatch()</code> entry</td><td><code>Unsupported batch statement: &lt;sql&gt;</code></td><td>Only INSERT/UPDATE/DELETE are valid in a batch — no SELECT or DDL.</td></tr>
+<tr><td>Composite batch HTTP failure</td><td><code>Composite batch failed (HTTP &lt;code&gt;): &lt;body&gt;</code></td><td>Inspect the embedded body for the underlying Salesforce API error.</td></tr>
+<tr><td>Partial batch failure</td><td><code>BatchUpdateException: Batch execution had failures</code></td><td>Inspect <code>getUpdateCounts()</code> for per-statement results.</td></tr>
+<tr><td>INSERT/UPSERT column/value arity mismatch</td><td><code>Column count (n) does not match value count (m)</code></td><td>Check your column list matches each VALUES tuple.</td></tr>
+<tr><td>NULL key in MERGE/UPSERT</td><td><code>Key field value cannot be NULL for MERGE/UPSERT</code></td><td>The external ID / key column value can't be null.</td></tr>
+<tr><td>Attempted column rename</td><td><code>RENAME COLUMN is not supported by Salesforce. Drop and recreate the field instead.</code></td><td>Drop and recreate the field manually.</td></tr>
+<tr><td>Bulk job creation/upload/close failure</td><td><code>Bulk API: failed to create job (HTTP &lt;code&gt;): &lt;body&gt;</code> (similarly for upload/close)</td><td>Inspect the embedded Salesforce error body.</td></tr>
+<tr><td>Bulk job exceeded poll ceiling</td><td><code>Bulk API job &lt;id&gt; did not complete within &lt;ms&gt; ms ... the job is still running server-side</code></td><td>Raise <code>bulkMaxPollMs</code>, or check the job ID directly in Salesforce — it was <strong>not</strong> aborted.</td></tr>
+<tr><td>Vault file missing</td><td><code>Vault file not found: &lt;path&gt;</code></td><td>Check the path passed to <code>VaultReader.load(...)</code>.</td></tr>
+<tr><td>Encrypted vault, no key set</td><td><code>Encrypted vault requires the VAULT_KEY environment variable to be set for decryption: &lt;path&gt;</code></td><td>Set <code>VAULT_KEY</code> before loading a <code>.enc</code> vault.</td></tr>
+<tr><td>Encrypted vault, wrong key or corrupt file</td><td><code>Failed to decrypt vault (wrong VAULT_KEY or corrupt file): &lt;msg&gt;</code></td><td>Double-check <code>VAULT_KEY</code>, or that the file wasn't accidentally written as plaintext (see <a href="#vault-file">Credential Vault File</a>).</td></tr>
+<tr><td>Negative <code>isValid()</code> timeout</td><td><code>Timeout value must not be negative: &lt;timeout&gt;</code></td><td>Pass a timeout ≥ 0.</td></tr>
+<tr><td><code>unwrap()</code> to an unsupported interface</td><td><code>Not a wrapper for &lt;interface&gt;</code></td><td><code>unwrap()</code>/<code>isWrapperFor()</code> only succeed for types the driver's own classes are directly assignable to — there's no delegate object underneath.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="limitations">
+<h2>16. Known Limitations</h2>
+<ul>
+  <li><strong>No transactions.</strong> <code>setAutoCommit(false)</code>, <code>commit()</code>, and <code>rollback()</code> all throw <code>SQLException</code> — the connection is always in auto-commit mode.</li>
+  <li><strong>No CTEs or window functions.</strong> <code>WITH</code> and <code>OVER</code>/<code>PARTITION BY</code> are not implemented, despite appearing in one internal class-level doc comment — there is no token support for either anywhere in the tokenizer.</li>
+  <li><strong>No derived-table subqueries in <code>FROM</code>.</strong> <code>FROM (SELECT ...) t</code> is not supported; only plain table/alias references are accepted there.</li>
+  <li><strong>JOIN-to-SOQL translation is narrower than "FK = Id" implies.</strong> Beyond the join shape, translation also requires: no <code>GROUP BY</code>/<code>DISTINCT</code>/<code>HAVING</code>, every SELECT item a bare column or function call (no <code>*</code>, <code>CASE</code>, <code>CAST</code>, arithmetic, or subqueries anywhere in SELECT/WHERE/HAVING/ORDER BY), and — for <code>LEFT JOIN</code> specifically — the child (FK-holding) table must be the <code>FROM</code>/primary table. A "parent-driven" LEFT JOIN (parent as <code>FROM</code>, child in the <code>LEFT JOIN</code> clause) always falls back to client-side execution, even though results are still correct.</li>
+  <li><strong>DDL is non-transactional</strong> and <code>RENAME COLUMN</code> is unsupported (see <a href="#ddl">DDL</a>).</li>
+  <li><strong>No TLS/cipher configuration.</strong> All connections use HTTPS (enforced at multiple points), but TLS version and cipher suite selection is delegated entirely to JVM defaults.</li>
+  <li><strong>No <code>refresh_token</code> grant support.</strong> "Refreshing" a token really means re-running the full configured auth flow from scratch.</li>
+  <li><strong><code>jdbcCompliant()</code> returns <code>false</code></strong>, and <code>getJDBCMajorVersion()</code>/<code>getJDBCMinorVersion()</code> report <code>0</code>/<code>0</code> rather than a real JDBC spec version.</li>
+  <li><strong><code>DatabaseMetaData.supportsGetGeneratedKeys()</code> reports <code>false</code></strong> even though <code>Statement.getGeneratedKeys()</code> is actually implemented and works — a real inconsistency between the capability flag and behavior. Don't gate on the capability flag; just try it.</li>
+  <li><strong>Thread safety.</strong> <code>Connection</code>, <code>Statement</code>, and <code>ResultSet</code> instances are not thread-safe, consistent with the JDBC spec — use one instance per thread, or synchronize externally.</li>
+</ul>
+
+<div class="callout good">
+  <span class="tag">Also corrected in this pass</span>
+  <p>Two README claims that are simply <strong>wrong</strong> as of the current source, beyond what's already called out above: (1) <code>INTERSECT</code>/<code>EXCEPT</code> are <strong>fully implemented</strong> and execute correctly client-side — they do not throw <code>SQLException</code> as previously documented. (2) A simple <code>IN (SELECT ...)</code> predicate (no <code>DISTINCT</code>/<code>GROUP BY</code>/<code>HAVING</code>/<code>LIMIT</code>/<code>OFFSET</code>/JOIN in the subquery) is actually pushed down as a <strong>native SOQL semi-join</strong>, not forced client-side — only <code>EXISTS(...)</code> is unconditionally client-side.</p>
+</div>
+</section>
+
+<section id="cheat-sheet">
+<h2>17. Property Cheat Sheet</h2>
+<p>Every connection property in one place, for copy-paste reference.</p>
+<div class="codewrap"><span class="lang">properties</span><button class="copy-btn">Copy</button><pre><code># Identity / auth
+clientId=
+clientSecret=
+username=
+password=
+securityToken=
+privateKey=
+loginUrl=https://login.salesforce.com
+authFlow=password
+
+# Connection behavior
+loginTimeout=
+
+# Bulk API 2.0
+useBulkApi=false
+bulkThreshold=200
+bulkPollIntervalMs=2000
+bulkMaxPollMs=
+
+# Streaming
+streaming=false</code></pre></div>
+</section>
+
+</main>
+
+<footer>
+  Salesforce JDBC Driver &middot; <code>com.varelma.salesforce.jdbc</code> &middot; Setup guide verified against source on 2026-07-02.
+</footer>
+
+<script>
+(function(){
+  var sections = Array.prototype.slice.call(document.querySelectorAll('main section[id]'));
+  var toc = document.getElementById('toc');
+  var ul = document.createElement('ul');
+
+  sections.forEach(function(sec){
+    var h2 = sec.querySelector('h2');
+    if(!h2) return;
+    var li = document.createElement('li');
+    var a = document.createElement('a');
+    a.href = '#' + sec.id;
+    a.textContent = h2.textContent;
+    li.appendChild(a);
+
+    var subheads = sec.querySelectorAll('h3[id]');
+    if(subheads.length){
+      var subUl = document.createElement('ul');
+      subheads.forEach(function(h3){
+        var subLi = document.createElement('li');
+        var subA = document.createElement('a');
+        subA.href = '#' + h3.id;
+        subA.textContent = h3.textContent;
+        subLi.appendChild(subA);
+        subUl.appendChild(subLi);
+      });
+      li.appendChild(subUl);
+    }
+    ul.appendChild(li);
+  });
+  toc.appendChild(ul);
+
+  // Scrollspy
+  var links = Array.prototype.slice.call(toc.querySelectorAll('a'));
+  var targets = links.map(function(a){ return document.getElementById(a.getAttribute('href').slice(1)); });
+
+  function onScroll(){
+    var pos = window.scrollY + 120;
+    var activeIdx = 0;
+    for(var i=0;i<targets.length;i++){
+      if(targets[i] && targets[i].offsetTop <= pos) activeIdx = i;
+    }
+    links.forEach(function(a){ a.classList.remove('active'); });
+    if(links[activeIdx]) links[activeIdx].classList.add('active');
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  onScroll();
+
+  // Close mobile menu on nav click
+  var menuToggle = document.getElementById('menu-toggle');
+  toc.addEventListener('click', function(e){
+    if(e.target.tagName === 'A' && menuToggle.checked) menuToggle.checked = false;
+  });
+
+  // Copy buttons
+  document.querySelectorAll('.copy-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var code = btn.parentElement.querySelector('code');
+      if(!code) return;
+      var text = code.textContent;
+      if(navigator.clipboard && navigator.clipboard.writeText){
+        navigator.clipboard.writeText(text).then(function(){
+          btn.textContent = 'Copied';
+          btn.classList.add('copied');
+          setTimeout(function(){ btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 1500);
+        }).catch(function(){});
+      }
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
