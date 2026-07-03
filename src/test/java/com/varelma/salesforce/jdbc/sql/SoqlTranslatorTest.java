@@ -135,6 +135,17 @@ class SoqlTranslatorTest {
         }
 
         @Test
+        @DisplayName("SELECT with NOT LIKE emits SOQL (NOT ... LIKE ...)")
+        void selectNotLike() {
+            // SOQL rejects infix 'field NOT LIKE'; negation must wrap the condition.
+            SoqlTranslator.TranslationResult result = translate(
+                    "SELECT Name FROM Account WHERE Name NOT LIKE 'Simulated%'");
+            assertFalse(result.needsClientSide());
+            assertTrue(result.soql().contains("(NOT Name LIKE 'Simulated%')"));
+            assertFalse(result.soql().contains("NOT LIKE"));
+        }
+
+        @Test
         @DisplayName("SELECT with IS NULL")
         void selectIsNull() {
             SoqlTranslator.TranslationResult result = translate(

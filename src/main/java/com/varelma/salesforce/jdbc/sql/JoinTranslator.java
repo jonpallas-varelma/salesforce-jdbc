@@ -400,10 +400,13 @@ public class JoinTranslator {
             }
             sb.append(")");
         } else if (expr instanceof SqlAst.LikeExpr like) {
+            // SOQL has no infix NOT LIKE (unlike NOT IN); the negation must wrap
+            // the whole condition: (NOT field LIKE 'pattern').
+            if (like.not()) sb.append("(NOT ");
             emitExpression(sb, like.expr(), analysis);
-            if (like.not()) sb.append(" NOT");
             sb.append(" LIKE ");
             emitLikePattern(sb, like.pattern(), analysis);
+            if (like.not()) sb.append(")");
         } else if (expr instanceof SqlAst.IsNullExpr isNull) {
             emitExpression(sb, isNull.expr(), analysis);
             sb.append(isNull.not() ? " != null" : " = null");

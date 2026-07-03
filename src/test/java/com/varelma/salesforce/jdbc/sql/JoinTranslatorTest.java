@@ -282,6 +282,18 @@ class JoinTranslatorTest {
         }
 
         @Test
+        void joinWithNotLikeWraps() throws SQLException {
+            // SOQL rejects infix 'field NOT LIKE'; negation must wrap the condition.
+            var sel = parseSelect(
+                    "SELECT a.Name, c.FirstName FROM Account a JOIN Contact c ON c.AccountId = a.Id "
+                            + "WHERE c.LastName NOT LIKE 'Sim%'");
+            var analysis = JoinTranslator.analyze(sel, MOCK_RESOLVER);
+            String soql = JoinTranslator.toSoql(sel, analysis);
+            assertEquals("SELECT Account.Name, FirstName FROM Contact "
+                    + "WHERE ((NOT LastName LIKE 'Sim%')) AND AccountId != null", soql);
+        }
+
+        @Test
         void joinWithOrderBy() throws SQLException {
             var sel = parseSelect(
                     "SELECT a.Name, c.FirstName FROM Account a JOIN Contact c ON c.AccountId = a.Id ORDER BY a.Name ASC");

@@ -408,10 +408,13 @@ public class SoqlTranslator {
             emitSubSelect(sb, inSub.subquery());
             sb.append(")");
         } else if (expr instanceof SqlAst.LikeExpr like) {
+            // SOQL has no infix NOT LIKE (unlike NOT IN); the negation must wrap
+            // the whole condition: (NOT field LIKE 'pattern').
+            if (like.not()) sb.append("(NOT ");
             emitExpression(sb, like.expr());
-            if (like.not()) sb.append(" NOT");
             sb.append(" LIKE ");
             emitLikePattern(sb, like.pattern());
+            if (like.not()) sb.append(")");
         } else if (expr instanceof SqlAst.IsNullExpr isNull) {
             emitExpression(sb, isNull.expr());
             sb.append(isNull.not() ? " != null" : " = null");

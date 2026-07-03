@@ -16,6 +16,10 @@ import java.sql.SQLException;
  *   jdbc:salesforce:&lt;instance_url&gt;
  * </pre>
  * Example: {@code jdbc:salesforce:https://my.salesforce.com}
+ * <p>
+ * The bare form {@code jdbc:salesforce} (no host) is also accepted; the login host must then
+ * be supplied via the {@code loginUrl} property.
+ * </p>
  *
  * <h2>Supported Properties</h2>
  * The following properties can be passed via {@link DriverManager#getConnection(String, java.util.Properties)}:
@@ -68,7 +72,10 @@ public class SalesforceDriver implements Driver {
 
     @Override
     public boolean acceptsURL(String url) throws SQLException {
-        return url != null && url.startsWith("jdbc:salesforce:");
+        // Bare "jdbc:salesforce" (no host) is accepted for callers that pass loginUrl and
+        // credentials entirely via properties — DBeaver stores exactly this form. Exact match
+        // only, so "jdbc:salesforcex" still falls through to other drivers.
+        return url != null && (url.equals("jdbc:salesforce") || url.startsWith("jdbc:salesforce:"));
     }
 
     @Override
