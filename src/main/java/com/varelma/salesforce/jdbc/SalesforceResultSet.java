@@ -55,11 +55,18 @@ public class SalesforceResultSet implements ResultSet {
     private Map<String, Integer> columnIndexByLabel;
     private List<Map<String, String>> rows;
     private int cursor = -1; // before first row
-    private boolean closed = false;
+    // volatile: close() is legal from another thread (the Statement/Connection close cascade
+    // runs on pool maintenance threads), and the reading thread's checkClosed()/next() must
+    // observe it. close() writes nothing but these volatiles, so no lock is needed and the
+    // single-threaded read path stays lock-free.
+    private volatile boolean closed = false;
     private boolean wasNull = false;
 
     // Lazy loading fields
-    private String nextRecordsUrl;
+    // volatile: nulled by a cross-thread close() so an in-flight next() stops paginating
+    // promptly instead of issuing further HTTP page fetches for a closed ResultSet. Readers
+    // must copy it to a local before use (it can change between the null-check and the use).
+    private volatile String nextRecordsUrl;
     private SalesforceConnection connection;
 
     // Statement reference
@@ -243,10 +250,12 @@ public class SalesforceResultSet implements ResultSet {
      * appending the new page, keeping memory usage proportional to one page.
      */
     private void fetchNextPage() throws SQLException {
-        if (nextRecordsUrl == null || connection == null) return;
+        // Copy to a local: a cross-thread close() nulls the volatile field at any moment.
+        String pageUrl = nextRecordsUrl;
+        if (pageUrl == null || connection == null) return;
 
         try {
-            String url = connection.getInstanceUrl() + nextRecordsUrl;
+            String url = connection.getInstanceUrl() + pageUrl;
 
             // Use configured fetchSize for the batchSize header
             int batchSize = Math.max(200, Math.min(fetchSize, 2000));
@@ -279,9 +288,15 @@ public class SalesforceResultSet implements ResultSet {
                 rows.addAll(newRows);
             }
 
-            // Check for more pages
-            String nextUrl = SalesforceStatement.extractJsonValue(json, "nextRecordsUrl");
-            nextRecordsUrl = nextUrl;
+            // Check for more pages. Store first, then re-check closed: close() writes
+            // closed=true before nulling the URL, and both fields are volatile, so in every
+            // interleaving a closed ResultSet ends with a null URL (a check-then-store here
+            // could instead resurrect the URL after close() and leave pagination stuck on the
+            // same page forever). Whichever thread nulls last, the drain loop terminates.
+            nextRecordsUrl = SalesforceStatement.extractJsonValue(json, "nextRecordsUrl");
+            if (closed) {
+                nextRecordsUrl = null;
+            }
 
         } catch (SQLException e) {
             nextRecordsUrl = null; // stop trying on error
@@ -289,7 +304,11 @@ public class SalesforceResultSet implements ResultSet {
         }
     }
 
-    @Override public void close() throws SQLException { closed = true; }
+    @Override public void close() throws SQLException {
+        closed = true;
+        // Stop an in-flight next() from paginating further on behalf of a closed ResultSet.
+        nextRecordsUrl = null;
+    }
     @Override public boolean isClosed() throws SQLException { return closed; }
 
     @Override public boolean wasNull() throws SQLException {
@@ -337,9 +356,12 @@ public class SalesforceResultSet implements ResultSet {
      * see the complete result set. Callers must guard against streaming mode first.
      */
     private void drainAllPages() throws SQLException {
-        while (nextRecordsUrl != null) {
+        // The closed check stops the drain promptly when another thread closes this ResultSet
+        // mid-drain (the close cascade is legal from pool maintenance threads).
+        while (!closed && nextRecordsUrl != null) {
             fetchNextPage();
         }
+        checkClosed();
     }
 
     // ─── Numeric / boolean conversion helpers ─────────────────────────

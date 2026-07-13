@@ -21,6 +21,11 @@ import java.util.List;
  *   <li>UNION/INTERSECT/EXCEPT → flagged for client-side execution</li>
  *   <li>CASE/CAST/EXISTS/|| → flagged for client-side execution</li>
  * </ul>
+ * <p>
+ * This class is stateless and therefore thread-safe: a single instance (including
+ * {@code QueryExecutor}'s shared static one) may translate concurrently on any number
+ * of threads. All per-translation state lives in a {@link PrimaryContext} passed down
+ * the emission call chain.
  */
 public class SoqlTranslator {
 
@@ -47,12 +52,20 @@ public class SoqlTranslator {
     private static final java.util.Set<String> SOQL_BINARY_OPS = java.util.Set.of(
             "=", "!=", "<>", "<", ">", "<=", ">=", "AND", "OR");
 
-    // Primary (driving) table name and its alias for the SELECT currently being emitted. SOQL
-    // roots at this object, so qualifiers matching either are stripped from column references
-    // (a real Salesforce alias is not part of the SOQL grammar). Set at the top of
-    // translateSelect and saved/restored around subquery emission.
-    private String primaryTable;
-    private String primaryAlias;
+    /**
+     * Primary (driving) table name and its alias for the SELECT being emitted. SOQL roots at
+     * this object, so qualifiers matching either are stripped from column references (a real
+     * Salesforce alias is not part of the SOQL grammar). Passed down the emission call chain
+     * rather than held in instance fields so concurrent translations cannot corrupt each other;
+     * subquery emission simply builds a fresh context for the subquery's own primary object.
+     */
+    private record PrimaryContext(String primaryTable, String primaryAlias) {
+        static PrimaryContext of(SqlAst.SelectStatement sel) {
+            return new PrimaryContext(
+                    sel.from() != null ? sel.from().primary().table() : null,
+                    sel.from() != null ? sel.from().primary().alias() : null);
+        }
+    }
 
     /**
      * Translates a SQL statement AST into a SOQL string.
@@ -92,10 +105,10 @@ public class SoqlTranslator {
     // ═══════════════════════════════════════════════════════════════════
 
     private TranslationResult translateSelect(SqlAst.SelectStatement sel) {
-        // Record the primary/driving table + alias so alias-qualified column references can be
-        // stripped during emission (SOQL has no table alias, it roots at the primary object).
-        this.primaryTable = sel.from() != null ? sel.from().primary().table() : null;
-        this.primaryAlias = sel.from() != null ? sel.from().primary().alias() : null;
+        // The primary/driving table + alias travel down the emit chain so alias-qualified column
+        // references can be stripped during emission (SOQL has no table alias, it roots at the
+        // primary object).
+        PrimaryContext ctx = PrimaryContext.of(sel);
 
         // Check for features requiring client-side execution
         if (requiresClientSide(sel)) {
@@ -107,7 +120,7 @@ public class SoqlTranslator {
         // just like a bare '*' rather than emitted verbatim (invalid SOQL).
         boolean hasWildcard = sel.columns().stream().anyMatch(c ->
                 c instanceof SqlAst.AllColumns
-                        || (c instanceof SqlAst.TableAllColumns tac && matchesPrimary(tac.table())));
+                        || (c instanceof SqlAst.TableAllColumns tac && matchesPrimary(tac.table(), ctx)));
         String tableName = sel.from() != null ? sel.from().primary().table() : null;
 
         StringBuilder sb = new StringBuilder();
@@ -119,7 +132,7 @@ public class SoqlTranslator {
         }
 
         // Columns
-        emitSelectItems(sb, sel.columns());
+        emitSelectItems(sb, sel.columns(), ctx);
 
         // FROM
         if (sel.from() != null) {
@@ -130,19 +143,19 @@ public class SoqlTranslator {
         // WHERE
         if (sel.where() != null) {
             sb.append(" WHERE ");
-            emitExpression(sb, sel.where());
+            emitExpression(sb, sel.where(), ctx);
         }
 
         // GROUP BY
         if (sel.groupBy() != null && !sel.groupBy().isEmpty()) {
             sb.append(" GROUP BY ");
-            emitExpressionList(sb, sel.groupBy());
+            emitExpressionList(sb, sel.groupBy(), ctx);
         }
 
         // HAVING
         if (sel.having() != null) {
             sb.append(" HAVING ");
-            emitExpression(sb, sel.having());
+            emitExpression(sb, sel.having(), ctx);
         }
 
         // ORDER BY
@@ -151,7 +164,7 @@ public class SoqlTranslator {
             for (int i = 0; i < sel.orderBy().size(); i++) {
                 if (i > 0) sb.append(", ");
                 SqlAst.OrderByItem item = sel.orderBy().get(i);
-                emitExpression(sb, item.expr());
+                emitExpression(sb, item.expr(), ctx);
                 sb.append(item.ascending() ? " ASC" : " DESC");
                 if (item.nullOrder() == SqlAst.NullOrder.FIRST) sb.append(" NULLS FIRST");
                 else if (item.nullOrder() == SqlAst.NullOrder.LAST) sb.append(" NULLS LAST");
@@ -311,7 +324,7 @@ public class SoqlTranslator {
     // SOQL emission
     // ═══════════════════════════════════════════════════════════════════
 
-    private void emitSelectItems(StringBuilder sb, List<SqlAst.SelectItem> items) {
+    private void emitSelectItems(StringBuilder sb, List<SqlAst.SelectItem> items, PrimaryContext ctx) {
         for (int i = 0; i < items.size(); i++) {
             if (i > 0) sb.append(", ");
             SqlAst.SelectItem item = items.get(i);
@@ -319,7 +332,7 @@ public class SoqlTranslator {
             if (item instanceof SqlAst.AllColumns) {
                 sb.append("*"); // will be expanded by caller
             } else if (item instanceof SqlAst.TableAllColumns tac) {
-                if (matchesPrimary(tac.table())) {
+                if (matchesPrimary(tac.table(), ctx)) {
                     // 'a.*' / 'Account.*' on the primary object → bare '*' for the caller to expand
                     sb.append("*");
                 } else {
@@ -327,7 +340,7 @@ public class SoqlTranslator {
                     sb.append(tac.table()).append(".*");
                 }
             } else if (item instanceof SqlAst.ExpressionItem ei) {
-                emitExpression(sb, ei.expr());
+                emitExpression(sb, ei.expr(), ctx);
                 // SOQL does not support column aliases — strip them
             }
         }
@@ -348,11 +361,11 @@ public class SoqlTranslator {
         }
     }
 
-    private void emitExpression(StringBuilder sb, SqlAst.Expression expr) {
+    private void emitExpression(StringBuilder sb, SqlAst.Expression expr, PrimaryContext ctx) {
         if (expr instanceof SqlAst.ColumnRef col) {
             // Strip a qualifier that names the primary object/alias: SOQL roots at that object
             // and has no table alias, so 'a.Name' / 'Account.Name' on the primary must be 'Name'.
-            if (col.table() != null && !matchesPrimary(col.table())) {
+            if (col.table() != null && !matchesPrimary(col.table(), ctx)) {
                 validateIdentifier(col.table());
                 sb.append(col.table()).append(".");
             }
@@ -364,45 +377,45 @@ public class SoqlTranslator {
             // Parameters should have been resolved before reaching translator
             sb.append("?");
         } else if (expr instanceof SqlAst.BinaryExpr bin) {
-            emitExpression(sb, bin.left());
+            emitExpression(sb, bin.left(), ctx);
             sb.append(" ").append(bin.op()).append(" ");
-            emitExpression(sb, bin.right());
+            emitExpression(sb, bin.right(), ctx);
         } else if (expr instanceof SqlAst.UnaryExpr un) {
             if ("NOT".equalsIgnoreCase(un.op())) {
                 sb.append("NOT ");
-                emitExpression(sb, un.operand());
+                emitExpression(sb, un.operand(), ctx);
             } else {
                 sb.append(un.op());
-                emitExpression(sb, un.operand());
+                emitExpression(sb, un.operand(), ctx);
             }
         } else if (expr instanceof SqlAst.BetweenExpr bet) {
             // Rewrite BETWEEN to >= AND <=
             if (bet.not()) sb.append("(");
-            emitExpression(sb, bet.expr());
+            emitExpression(sb, bet.expr(), ctx);
             if (bet.not()) {
                 sb.append(" < ");
-                emitExpression(sb, bet.low());
+                emitExpression(sb, bet.low(), ctx);
                 sb.append(" OR ");
-                emitExpression(sb, bet.expr());
+                emitExpression(sb, bet.expr(), ctx);
                 sb.append(" > ");
-                emitExpression(sb, bet.high());
+                emitExpression(sb, bet.high(), ctx);
                 sb.append(")");
             } else {
                 sb.append(" >= ");
-                emitExpression(sb, bet.low());
+                emitExpression(sb, bet.low(), ctx);
                 sb.append(" AND ");
-                emitExpression(sb, bet.expr());
+                emitExpression(sb, bet.expr(), ctx);
                 sb.append(" <= ");
-                emitExpression(sb, bet.high());
+                emitExpression(sb, bet.high(), ctx);
             }
         } else if (expr instanceof SqlAst.InExpr in) {
-            emitExpression(sb, in.expr());
+            emitExpression(sb, in.expr(), ctx);
             if (in.not()) sb.append(" NOT");
             sb.append(" IN (");
-            emitExpressionList(sb, in.values());
+            emitExpressionList(sb, in.values(), ctx);
             sb.append(")");
         } else if (expr instanceof SqlAst.InSubquery inSub) {
-            emitExpression(sb, inSub.expr());
+            emitExpression(sb, inSub.expr(), ctx);
             if (inSub.not()) sb.append(" NOT");
             sb.append(" IN (");
             emitSubSelect(sb, inSub.subquery());
@@ -411,18 +424,18 @@ public class SoqlTranslator {
             // SOQL has no infix NOT LIKE (unlike NOT IN); the negation must wrap
             // the whole condition: (NOT field LIKE 'pattern').
             if (like.not()) sb.append("(NOT ");
-            emitExpression(sb, like.expr());
+            emitExpression(sb, like.expr(), ctx);
             sb.append(" LIKE ");
-            emitLikePattern(sb, like.pattern());
+            emitLikePattern(sb, like.pattern(), ctx);
             if (like.not()) sb.append(")");
         } else if (expr instanceof SqlAst.IsNullExpr isNull) {
-            emitExpression(sb, isNull.expr());
+            emitExpression(sb, isNull.expr(), ctx);
             sb.append(isNull.not() ? " != null" : " = null");
         } else if (expr instanceof SqlAst.FunctionCall func) {
             if (isCountDistinct(func)) {
                 // SOQL spells COUNT(DISTINCT field) as COUNT_DISTINCT(field).
                 sb.append("COUNT_DISTINCT(");
-                emitExpression(sb, func.args().get(0));
+                emitExpression(sb, func.args().get(0), ctx);
                 sb.append(")");
                 return;
             }
@@ -442,13 +455,13 @@ public class SoqlTranslator {
             } else {
                 for (int i = 0; i < func.args().size(); i++) {
                     if (i > 0) sb.append(", ");
-                    emitExpression(sb, func.args().get(i));
+                    emitExpression(sb, func.args().get(i), ctx);
                 }
             }
             sb.append(")");
         } else if (expr instanceof SqlAst.ParenExpr paren) {
             sb.append("(");
-            emitExpression(sb, paren.inner());
+            emitExpression(sb, paren.inner(), ctx);
             sb.append(")");
         } else {
             // CASE, CAST, EXISTS, SubqueryExpr should have been caught by requiresClientSide;
@@ -465,11 +478,11 @@ public class SoqlTranslator {
      * unquoting heuristic in {@link SoqlUtil#literal}. Non-literal patterns (e.g. a parameter)
      * fall through to normal emission.
      */
-    private void emitLikePattern(StringBuilder sb, SqlAst.Expression pattern) {
+    private void emitLikePattern(StringBuilder sb, SqlAst.Expression pattern, PrimaryContext ctx) {
         if (pattern instanceof SqlAst.Literal lit && lit.type() == SqlAst.LiteralType.STRING) {
             sb.append(SoqlUtil.quote((String) lit.value()));
         } else {
-            emitExpression(sb, pattern);
+            emitExpression(sb, pattern, ctx);
         }
     }
 
@@ -482,10 +495,10 @@ public class SoqlTranslator {
         }
     }
 
-    private void emitExpressionList(StringBuilder sb, List<SqlAst.Expression> exprs) {
+    private void emitExpressionList(StringBuilder sb, List<SqlAst.Expression> exprs, PrimaryContext ctx) {
         for (int i = 0; i < exprs.size(); i++) {
             if (i > 0) sb.append(", ");
-            emitExpression(sb, exprs.get(i));
+            emitExpression(sb, exprs.get(i), ctx);
         }
     }
 
@@ -495,29 +508,21 @@ public class SoqlTranslator {
             // requiresClientSide flags such queries before emission, so reaching here is a bug.
             throw new SqlParseException("Set-operation subqueries cannot be translated to SOQL");
         }
-        // The subquery has its own primary object; save/restore the outer context so its column
+        // The subquery has its own primary object; emit against a fresh context so its column
         // qualifiers are stripped against the subquery's table, not the outer query's.
-        String savedTable = this.primaryTable;
-        String savedAlias = this.primaryAlias;
-        this.primaryTable = sel.from() != null ? sel.from().primary().table() : null;
-        this.primaryAlias = sel.from() != null ? sel.from().primary().alias() : null;
-        try {
-            sb.append("SELECT ");
-            emitSelectItems(sb, sel.columns());
-            if (sel.from() != null) {
-                validateIdentifier(sel.from().primary().table());
-                sb.append(" FROM ").append(sel.from().primary().table());
-            }
-            if (sel.where() != null) {
-                sb.append(" WHERE ");
-                emitExpression(sb, sel.where());
-            }
-            // NOTE: SOQL forbids LIMIT/OFFSET (and GROUP BY/HAVING) in a semi-join subquery;
-            // requiresClientSide routes any such subquery client-side, so none is emitted here.
-        } finally {
-            this.primaryTable = savedTable;
-            this.primaryAlias = savedAlias;
+        PrimaryContext subCtx = PrimaryContext.of(sel);
+        sb.append("SELECT ");
+        emitSelectItems(sb, sel.columns(), subCtx);
+        if (sel.from() != null) {
+            validateIdentifier(sel.from().primary().table());
+            sb.append(" FROM ").append(sel.from().primary().table());
         }
+        if (sel.where() != null) {
+            sb.append(" WHERE ");
+            emitExpression(sb, sel.where(), subCtx);
+        }
+        // NOTE: SOQL forbids LIMIT/OFFSET (and GROUP BY/HAVING) in a semi-join subquery;
+        // requiresClientSide routes any such subquery client-side, so none is emitted here.
     }
 
     /**
@@ -525,9 +530,9 @@ public class SoqlTranslator {
      * either by its table name or its SQL alias (case-insensitive). Such qualifiers are stripped
      * because SOQL roots at that object and does not support table aliases.
      */
-    private boolean matchesPrimary(String qualifier) {
+    private static boolean matchesPrimary(String qualifier, PrimaryContext ctx) {
         if (qualifier == null) return false;
-        if (primaryAlias != null && qualifier.equalsIgnoreCase(primaryAlias)) return true;
-        return primaryTable != null && qualifier.equalsIgnoreCase(primaryTable);
+        if (ctx.primaryAlias() != null && qualifier.equalsIgnoreCase(ctx.primaryAlias())) return true;
+        return ctx.primaryTable() != null && qualifier.equalsIgnoreCase(ctx.primaryTable());
     }
 }

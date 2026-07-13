@@ -94,6 +94,31 @@ public class SalesforceMetaData implements DatabaseMetaData {
     private volatile String sObjectListJson;
 
     /**
+     * Guards cache publication against the DDL invalidation protocol. Cache writers snapshot
+     * {@link #cacheEpoch} before their HTTP fetch and only publish the fetched body if no
+     * invalidate() ran in between — otherwise a fetch that began before a concurrent DDL would
+     * repopulate the caches with pre-DDL schema, which (the caches having no TTL) would then be
+     * served stale for the rest of the connection's life. Cache reads stay lock-free
+     * (ConcurrentHashMap / volatile); this lock is only ever held for field updates, never I/O.
+     */
+    private final Object cacheLock = new Object();
+    private long cacheEpoch = 0; // guarded by cacheLock
+
+    /** Snapshot of the invalidation epoch, taken by cache writers before their HTTP fetch. */
+    private long epochSnapshot() {
+        synchronized (cacheLock) { return cacheEpoch; }
+    }
+
+    /** Publishes a fetched describe body unless an invalidation ran during the fetch. */
+    private void publishDescribe(String objectName, String body, long epochBeforeFetch) {
+        synchronized (cacheLock) {
+            if (cacheEpoch == epochBeforeFetch) {
+                describeCache.put(objectName, body);
+            }
+        }
+    }
+
+    /**
      * Cache of parsed describe field maps: objectName → (lowercase field name → field JSON object).
      * Populated on first call; reused by subsequent SELECTs on the same object.
      */
@@ -138,6 +163,7 @@ public class SalesforceMetaData implements DatabaseMetaData {
         String cached = sObjectListJson;
         if (cached != null) return cached;
 
+        long epoch = epochSnapshot();
         String instanceUrl = connection.getInstanceUrl();
         String url = instanceUrl + "/services/data/" + API_VERSION + "/sobjects/";
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
@@ -150,8 +176,16 @@ public class SalesforceMetaData implements DatabaseMetaData {
             throw new SQLException("Failed to list sObjects (HTTP " + result.statusCode() + "): "
                     + result.body());
         }
-        sObjectListJson = result.body();
-        return sObjectListJson;
+        // Return the local, not a re-read of the field: a concurrent invalidate() may null the
+        // field between the store and a re-read (which then NPEd in parseSObjects). Publication
+        // is epoch-guarded so a listing fetched before a concurrent DDL is not cached stale.
+        String body = result.body();
+        synchronized (cacheLock) {
+            if (cacheEpoch == epoch) {
+                sObjectListJson = body;
+            }
+        }
+        return body;
     }
 
     /**
@@ -294,6 +328,7 @@ public class SalesforceMetaData implements DatabaseMetaData {
             throw new SQLException("Connection is closed");
         }
 
+        long epoch = epochSnapshot();
         try {
             String instanceUrl = connection.getInstanceUrl();
             String url = instanceUrl + "/services/data/" + API_VERSION
@@ -311,8 +346,8 @@ public class SalesforceMetaData implements DatabaseMetaData {
                         + " (HTTP " + result.statusCode() + "): " + result.body());
             }
 
-            // Cache the result
-            describeCache.put(objectName, result.body());
+            // Cache the result (skipped if a DDL invalidation ran while the fetch was in flight)
+            publishDescribe(objectName, result.body(), epoch);
             return result.body();
 
         } catch (SQLException e) {
@@ -338,6 +373,7 @@ public class SalesforceMetaData implements DatabaseMetaData {
         Map<String, String> cached = fieldMapCache.get(objectName);
         if (cached != null) return cached;
 
+        long epoch = epochSnapshot();
         String describeJson = getCachedDescribe(objectName);
         if (describeJson == null) return Map.of();
 
@@ -347,7 +383,12 @@ public class SalesforceMetaData implements DatabaseMetaData {
             if (name != null) map.put(name.toLowerCase(), fieldObj);
             return true;
         });
-        fieldMapCache.put(objectName, map);
+        synchronized (cacheLock) {
+            // Publish only if no DDL invalidation ran while the describe was being fetched/parsed.
+            if (cacheEpoch == epoch) {
+                fieldMapCache.put(objectName, map);
+            }
+        }
         return map;
     }
 
@@ -357,9 +398,12 @@ public class SalesforceMetaData implements DatabaseMetaData {
      * {@code SELECT *} expansion see the changed schema instead of stale caches.
      */
     public void invalidateAll() {
-        describeCache.clear();
-        fieldMapCache.clear();
-        sObjectListJson = null;
+        synchronized (cacheLock) {
+            cacheEpoch++;
+            describeCache.clear();
+            fieldMapCache.clear();
+            sObjectListJson = null;
+        }
     }
 
     /**
@@ -369,11 +413,14 @@ public class SalesforceMetaData implements DatabaseMetaData {
      */
     public void invalidate(String objectName) {
         if (objectName == null) return;
-        describeCache.keySet().removeIf(k -> k.equalsIgnoreCase(objectName));
-        fieldMapCache.keySet().removeIf(k -> k.equalsIgnoreCase(objectName));
-        // Any DDL that targets an object also changes the org's sObject catalog (a new/dropped
-        // object), so force the /sobjects/ listing to be re-fetched as well.
-        sObjectListJson = null;
+        synchronized (cacheLock) {
+            cacheEpoch++;
+            describeCache.keySet().removeIf(k -> k.equalsIgnoreCase(objectName));
+            fieldMapCache.keySet().removeIf(k -> k.equalsIgnoreCase(objectName));
+            // Any DDL that targets an object also changes the org's sObject catalog (a new/dropped
+            // object), so force the /sobjects/ listing to be re-fetched as well.
+            sObjectListJson = null;
+        }
     }
 
     /**
@@ -428,6 +475,7 @@ public class SalesforceMetaData implements DatabaseMetaData {
         }
         if (uncached.isEmpty()) return;
 
+        long epoch = epochSnapshot();
         // Each chunk is processed independently so one bad chunk doesn't abort subsequent
         // chunks, matching the pre-refactor fallback-to-sequential-describes semantic.
         for (int chunkStart = 0; chunkStart < uncached.size(); chunkStart += CompositeApi.CHUNK_SIZE) {
@@ -444,7 +492,7 @@ public class SalesforceMetaData implements DatabaseMetaData {
                                 fallbackSequentialDescribes(uncached, cs, ce);
                                 return;
                             }
-                            parseCompositeDescribeResults(result.body(), uncached, cs, ce);
+                            parseCompositeDescribeResults(result.body(), uncached, cs, ce, epoch);
                         });
             } catch (SQLException e) {
                 fallbackSequentialDescribes(uncached, cs, ce);
@@ -463,7 +511,7 @@ public class SalesforceMetaData implements DatabaseMetaData {
      * Extracts the "body" from each subrequest response and caches it.
      */
     private void parseCompositeDescribeResults(String json, List<String> objectNames,
-                                                int chunkStart, int chunkEnd) {
+                                                int chunkStart, int chunkEnd, long epochBeforeFetch) {
         JsonUtil.forEachObjectInArray(json, "compositeResponse", (idx, responseObj) -> {
             int targetIdx = chunkStart + idx;
             if (targetIdx >= chunkEnd) return false;
@@ -477,8 +525,8 @@ public class SalesforceMetaData implements DatabaseMetaData {
             int bodyObjEnd = JsonUtil.findMatchingBrace(responseObj, bodyObjStart);
             if (bodyObjEnd < 0) return true;
 
-            describeCache.put(objectNames.get(targetIdx),
-                    responseObj.substring(bodyObjStart, bodyObjEnd + 1));
+            publishDescribe(objectNames.get(targetIdx),
+                    responseObj.substring(bodyObjStart, bodyObjEnd + 1), epochBeforeFetch);
             return true;
         });
     }

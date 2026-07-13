@@ -51,9 +51,13 @@ import java.util.zip.GZIPInputStream;
  * Database metadata is cached after the first call to {@link #getMetaData()}.
  *
  * <h2>Thread Safety</h2>
- * This connection object is NOT thread-safe. Each thread should maintain its own
- * Connection instance. HTTP communication is safe for concurrent requests via the
- * underlying {@link java.net.http.HttpClient}.
+ * This connection object is thread-safe: connection pools call {@code isValid()}/
+ * {@code close()}/{@code abort()} from maintenance threads while application threads use the
+ * connection, and GUI tools share one connection across UI and background metadata threads.
+ * Statements and ResultSets it creates are single-thread-use objects, except that their
+ * {@code close()} (including the cascade from this connection's {@code close()}) is safe from
+ * any thread. HTTP communication is safe for concurrent requests via the underlying
+ * {@link java.net.http.HttpClient}.
  *
  * @see SalesforceDriver
  * @see SalesforceAuth
@@ -66,9 +70,13 @@ public class SalesforceConnection implements Connection {
     // volatile: abort(Executor) may be invoked from a different thread than the one using the
     // Connection (per the JDBC spec), and close()/isClosed() must observe each other's writes.
     private volatile boolean closed = false;
+    // Serializes the closed=true transition so two concurrent close() calls cannot both run
+    // the cleanup body. Readers of 'closed' stay lock-free via the volatile.
+    private final Object closeLock = new Object();
     private final HttpClient httpClient;
-    private SalesforceAuth auth;
-    private SalesforceMetaData cachedMetaData;
+    // final: safely published with the connection object itself, which pools hand across threads.
+    private final SalesforceAuth auth;
+    private SalesforceMetaData cachedMetaData; // lazily created; guarded by synchronized getMetaData()
     // Child statements created by this connection; closed when the connection is closed so their
     // ResultSets are released (JDBC contract: closing a Connection releases its JDBC resources).
     private final List<Statement> statements = Collections.synchronizedList(new ArrayList<>());
@@ -199,6 +207,12 @@ public class SalesforceConnection implements Connection {
         } catch (SQLException e) {
             throw e;
         } catch (Exception e) {
+            // A close() from another thread (pool evictor) can shut the HttpClient down while a
+            // request is in flight; report the canonical condition instead of the raw client
+            // shutdown error the send then fails with.
+            if (closed) {
+                throw new SQLException("Connection is closed", e);
+            }
             throw new SQLException("HTTP request failed: " + e.getMessage(), e);
         }
     }
@@ -215,12 +229,24 @@ public class SalesforceConnection implements Connection {
     }
 
     @Override public void close() throws SQLException {
-        if (closed) return;
-        // Flip the flag first; checkOpen() rejects further use. auth/cachedMetaData are left for
-        // GC (nulling them could NPE another thread racing with abort()), but the child statements
-        // and the per-connection HttpClient are released so their ResultSets, selector thread and
-        // idle TLS sockets are not leaked for the lifetime of the (now unreachable) object.
-        closed = true;
+        // Atomic check-then-act: concurrent closers (app thread + pool maintenance, or a racing
+        // abort()) must not run the cleanup body twice. Flipping the flag first means
+        // checkOpen() rejects further use immediately; auth/cachedMetaData are left for GC
+        // (nulling them could NPE another thread racing with abort()).
+        synchronized (closeLock) {
+            if (closed) return;
+            closed = true;
+        }
+        releaseResources();
+    }
+
+    /**
+     * Releases the connection's child statements (and thereby their ResultSets) and shuts the
+     * per-connection HttpClient down so its selector thread and idle TLS sockets are not leaked
+     * for the lifetime of the (now unreachable) object. Runs exactly once — callers reach this
+     * only by winning the guarded closed transition.
+     */
+    private void releaseResources() {
         Statement[] toClose;
         synchronized (statements) {
             toClose = statements.toArray(new Statement[0]);
@@ -229,10 +255,17 @@ public class SalesforceConnection implements Connection {
         for (Statement s : toClose) {
             try { s.close(); } catch (SQLException ignore) { /* best-effort cleanup */ }
         }
-        // HttpClient implements AutoCloseable from Java 21 (shutting down its selector thread and
-        // closing idle connections). Close it when available; on older runtimes this is a no-op.
-        if (httpClient instanceof AutoCloseable) {
-            try { ((AutoCloseable) httpClient).close(); } catch (Exception ignore) { /* best-effort */ }
+        // HttpClient gained shutdown APIs in Java 21 (when it also became AutoCloseable). Use
+        // shutdownNow() reflectively (this code compiles at --release 17): it releases the
+        // selector thread and sockets WITHOUT AutoCloseable.close()'s unbounded wait for
+        // in-flight exchanges — a pool evictor closing this connection must never block behind
+        // an app thread's (possibly hung) request. That request fails promptly instead, and
+        // sendRequest reports it as "Connection is closed". On pre-21 runtimes there is no
+        // shutdown API; the client is reclaimed by GC as before.
+        try {
+            HttpClient.class.getMethod("shutdownNow").invoke(httpClient);
+        } catch (ReflectiveOperationException | RuntimeException ignore) {
+            // best-effort
         }
     }
     @Override public boolean isClosed() throws SQLException { return closed; }
@@ -326,7 +359,21 @@ public class SalesforceConnection implements Connection {
     @Override public Struct createStruct(String typeName, Object[] attributes) throws SQLException { throw new SQLFeatureNotSupportedException(); }
     @Override public void setSchema(String schema) throws SQLException {}
     @Override public String getSchema() throws SQLException { return null; }
-    @Override public void abort(Executor executor) throws SQLException { closed = true; }
+    @Override public void abort(Executor executor) throws SQLException {
+        // Per JDBC: abort() may be called from any thread on a possibly-hung connection, must
+        // reject a null executor, and releases resources via the executor. It goes through the
+        // same guarded transition as close(), so the cleanup body runs exactly once between
+        // the two; the flag flips here (aborting marks the connection closed immediately) and
+        // only the resource release is deferred to the executor.
+        if (executor == null) {
+            throw new SQLException("Executor must not be null");
+        }
+        synchronized (closeLock) {
+            if (closed) return;
+            closed = true;
+        }
+        executor.execute(this::releaseResources);
+    }
     @Override public void setNetworkTimeout(Executor executor, int milliseconds) throws SQLException {
         checkOpen();
         if (milliseconds < 0) {
@@ -335,7 +382,11 @@ public class SalesforceConnection implements Connection {
         this.networkTimeoutMs = milliseconds;
     }
     @Override public int getNetworkTimeout() throws SQLException { return networkTimeoutMs; }
-    @Override public DatabaseMetaData getMetaData() throws SQLException {
+    @Override public synchronized DatabaseMetaData getMetaData() throws SQLException {
+        // Synchronized: DatabaseMetaData is requested concurrently (GUI metadata threads plus
+        // statement execute paths), and exactly one instance must ever exist per connection —
+        // duplicates would each carry their own describe caches, silently defeating caching and
+        // letting DDL invalidation miss the instance another thread still holds.
         if (cachedMetaData == null) {
             cachedMetaData = new SalesforceMetaData(this);
         }
@@ -347,10 +398,22 @@ public class SalesforceConnection implements Connection {
     }
     @Override public boolean isWrapperFor(Class<?> iface) throws SQLException { return iface.isInstance(this); }
 
-    /** Registers a freshly created child statement so it can be closed when the connection closes. */
-    private <S extends Statement> S track(S stmt) {
-        statements.add(stmt);
-        return stmt;
+    /**
+     * Registers a freshly created child statement so it can be closed when the connection closes.
+     * The closed check happens under the statements monitor so a statement can never slip past a
+     * concurrent close(): either it registers before the drain (and the drain closes it), or it
+     * observes closed == true here (close() flips the volatile before draining under this same
+     * monitor) and is rejected instead of escaping the cascade.
+     */
+    private <S extends Statement> S track(S stmt) throws SQLException {
+        synchronized (statements) {
+            if (!closed) {
+                statements.add(stmt);
+                return stmt;
+            }
+        }
+        try { stmt.close(); } catch (SQLException ignore) { /* best effort */ }
+        throw new SQLException("Connection is closed");
     }
 
     /**

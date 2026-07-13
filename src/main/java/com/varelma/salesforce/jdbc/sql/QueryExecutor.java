@@ -45,6 +45,8 @@ public class QueryExecutor {
 
     private final SoqlRunner soqlRunner;
     private final FieldExpander fieldExpander;
+    // Safe to share JVM-wide: SoqlTranslator is stateless (all per-translation state is
+    // threaded through its emission call chain, never stored in instance fields).
     private static final SoqlTranslator TRANSLATOR = new SoqlTranslator();
 
     /**

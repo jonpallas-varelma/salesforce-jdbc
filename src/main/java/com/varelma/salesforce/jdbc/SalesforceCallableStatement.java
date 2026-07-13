@@ -103,6 +103,7 @@ public class SalesforceCallableStatement extends SalesforcePreparedStatement imp
 
     @Override
     public boolean execute() throws SQLException {
+        checkClosed();
         executeApexRest();
         // Determine if result is a query (JSON array) or update
         lastExecuteWasQuery = lastResponseBody != null
@@ -118,6 +119,7 @@ public class SalesforceCallableStatement extends SalesforcePreparedStatement imp
 
     @Override
     public ResultSet executeQuery() throws SQLException {
+        checkClosed();
         executeApexRest();
         lastExecuteWasQuery = true;
         ResultSet rs = parseJsonArrayToResultSet(lastResponseBody);
@@ -127,6 +129,7 @@ public class SalesforceCallableStatement extends SalesforcePreparedStatement imp
 
     @Override
     public int executeUpdate() throws SQLException {
+        checkClosed();
         executeApexRest();
         lastExecuteWasQuery = false;
         int count = computeUpdateCount();

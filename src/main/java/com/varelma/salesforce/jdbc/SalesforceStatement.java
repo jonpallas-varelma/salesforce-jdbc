@@ -20,16 +20,27 @@ import com.varelma.salesforce.jdbc.sql.JoinTranslator.JoinAnalysis;
 public class SalesforceStatement implements Statement {
 
     static final String API_VERSION = SalesforceConstants.API_VERSION;
-    // Per-instance to ensure thread safety (SoqlTranslator may hold mutable state)
+    // SoqlTranslator is stateless/thread-safe; a per-instance copy is kept only for locality
     private final SoqlTranslator translator = new SoqlTranslator();
     private static final Logger LOG = Logger.getLogger(SalesforceStatement.class.getName());
 
     final SalesforceConnection connection;
-    private String lastInsertedId;
-    private ResultSet lastResultSet;
-    private int lastUpdateCount = -1;
-    private boolean closed = false;
-    private final List<String> batchStatements = new ArrayList<>();
+    // close() may be invoked from another thread than the one executing (watchdogs, and the
+    // Connection.close() cascade run by pool maintenance threads), so every transition of the
+    // result/batch state below is a cross-thread handoff guarded by this lock. The lock is
+    // never held across network I/O: execute paths do their HTTP work unlocked and then
+    // install results under the lock, re-checking 'closed' so a concurrent close() cannot
+    // orphan a freshly created ResultSet.
+    private final Object lock = new Object();
+    private String lastInsertedId; // confined to the executing thread (close() never touches it)
+    private ResultSet lastResultSet;  // guarded by lock
+    private int lastUpdateCount = -1; // guarded by lock
+    // volatile: written by cross-thread close(), read by every checkClosed()/isClosed()
+    private volatile boolean closed = false;
+    // volatile: written by cross-thread cancel(), polled between HTTP round-trips by the
+    // executing thread; reset at the start of each new execution.
+    private volatile boolean cancelled = false;
+    private final List<String> batchStatements = new ArrayList<>(); // guarded by lock
 
     private BulkApiClient bulkClient;
     private ToolingApiClient toolingClient;
@@ -49,12 +60,58 @@ public class SalesforceStatement implements Statement {
     }
 
     /**
+     * Throws if cancel() was invoked (from any thread, per the JDBC contract) since the current
+     * execution began. Polled between HTTP round-trips — before each SOQL query and each Bulk
+     * API call — so a cancelled multi-query execution or bulk poll loop stops within one
+     * round-trip instead of running to completion.
+     */
+    final void checkCancelled() throws SQLException {
+        if (cancelled) {
+            // Consume the flag as it fires: exactly one delivered cancellation aborts the
+            // execution, and compensation I/O that runs while unwinding (e.g. BulkApiClient
+            // aborting the server-side job) still goes through this same sender instead of
+            // being re-cancelled into oblivion.
+            cancelled = false;
+            throw new SQLException("Statement was cancelled");
+        }
+    }
+
+    /**
      * Sets the current result state so getResultSet()/getUpdateCount() stay consistent.
      * Exposed to subclasses (CallableStatement) that execute outside the normal pipeline.
      */
     protected void setResultState(ResultSet rs, int updateCount) {
-        this.lastResultSet = rs;
-        this.lastUpdateCount = updateCount;
+        synchronized (lock) {
+            if (closed) {
+                // A cross-thread close() won the race against this execution's I/O: don't
+                // resurrect state on the closed statement, and don't leak the fresh ResultSet.
+                if (rs != null) {
+                    try { rs.close(); } catch (SQLException ignore) { /* best effort */ }
+                }
+                return;
+            }
+            this.lastResultSet = rs;
+            this.lastUpdateCount = updateCount;
+        }
+    }
+
+    /**
+     * Publishes the outcome of an execution, re-checking 'closed' under the lock so a close()
+     * racing the (unlocked) network I/O cannot leave the freshly created ResultSet orphaned:
+     * if the statement was closed mid-execute, the new ResultSet is closed here and the JDBC
+     * "Statement is closed" error is raised to the executing caller.
+     */
+    private void installResult(ResultSet rs, int updateCount) throws SQLException {
+        synchronized (lock) {
+            if (closed) {
+                if (rs != null) {
+                    try { rs.close(); } catch (SQLException ignore) { /* best effort */ }
+                }
+                throw new SQLException("Statement is closed");
+            }
+            this.lastResultSet = rs;
+            this.lastUpdateCount = updateCount;
+        }
     }
 
     /**
@@ -62,9 +119,13 @@ public class SalesforceStatement implements Statement {
      * every execution method and getMoreResults() closes the prior ResultSet. Best-effort.
      */
     private void closeLastResultSet() {
-        if (lastResultSet != null) {
-            try { lastResultSet.close(); } catch (SQLException ignore) { /* best effort */ }
+        ResultSet toClose;
+        synchronized (lock) {
+            toClose = lastResultSet;
             lastResultSet = null;
+        }
+        if (toClose != null) {
+            try { toClose.close(); } catch (SQLException ignore) { /* best effort */ }
         }
     }
 
@@ -90,8 +151,13 @@ public class SalesforceStatement implements Statement {
     private BulkApiClient getBulkClient() {
         if (bulkClient == null) {
             long pollMs = parseLongSafe(connection.getProperty("bulkPollIntervalMs"), 2000);
-            bulkClient = new BulkApiClient(connection::sendRequest,
-                    connection.getInstanceUrl(), API_VERSION, pollMs);
+            // The sender wrapper polls the cancel flag so a cross-thread cancel() breaks the
+            // bulk job's poll loop at its next HTTP call instead of running out the clock
+            // (bulk polling can otherwise legitimately take minutes).
+            bulkClient = new BulkApiClient(req -> {
+                checkCancelled();
+                return connection.sendRequest(req);
+            }, connection.getInstanceUrl(), API_VERSION, pollMs);
             // Configurable overall poll ceiling (BulkApiClient defaults to 5 min). Large ingest
             // jobs on a busy org routinely exceed 5 minutes; without this a healthy in-progress
             // job would time out and be abandoned. bulkMaxPollMs=0/absent keeps the default.
@@ -379,9 +445,12 @@ public class SalesforceStatement implements Statement {
         String instanceUrl = connection.getInstanceUrl();
         int[] upserted = {0};
         CompositeApi.executeInChunks(connection, instanceUrl, apiBase, urls.size(),
-                i -> "{\"method\":\"PATCH\",\"url\":\"" + urls.get(i) + "\","
-                        + "\"referenceId\":\"ups_" + i + "\","
-                        + "\"body\":" + bodies.get(i) + "}",
+                i -> {
+                    checkCancelled(); // polled between composite chunks so cancel() can stop a large UPSERT
+                    return "{\"method\":\"PATCH\",\"url\":\"" + urls.get(i) + "\","
+                            + "\"referenceId\":\"ups_" + i + "\","
+                            + "\"body\":" + bodies.get(i) + "}";
+                },
                 (cs, ce, result) -> {
                     if (result.statusCode() != 200) {
                         throw new SQLException("Composite UPSERT failed (HTTP " + result.statusCode() + "): "
@@ -419,12 +488,12 @@ public class SalesforceStatement implements Statement {
 
     @Override public ResultSet executeQuery(String sql) throws SQLException {
         checkClosed();
+        cancelled = false; // a cancel() only affects the execution it interrupts
         lastInsertedId = null; // generated keys belong to the most recent INSERT only
         closeLastResultSet(); // JDBC: an execution method implicitly closes the prior ResultSet
         ResultSet rs = doExecuteQuery(sql);
         // Keep getResultSet()/getUpdateCount() consistent with the most recent execution.
-        lastResultSet = rs;
-        lastUpdateCount = -1;
+        installResult(rs, -1);
         return rs;
     }
 
@@ -565,6 +634,10 @@ public class SalesforceStatement implements Statement {
      * </ul>
      */
     ResultSet executeSoqlQuery(String soql) throws SQLException {
+        // Every SOQL round-trip funnels through here (including QueryExecutor's client-side
+        // table fetches and JOIN/UNION branches), making it the natural poll point for a
+        // cross-thread cancel() to stop a multi-query execution.
+        checkCancelled();
         LOG.fine(() -> "SOQL: " + soql);
 
         String instanceUrl = connection.getInstanceUrl();
@@ -1107,9 +1180,12 @@ public class SalesforceStatement implements Statement {
         String apiBase = "/services/data/" + API_VERSION;
         int[] created = {0};
         CompositeApi.executeInChunks(connection, instanceUrl, apiBase, bodies.size(),
-                i -> "{\"method\":\"POST\",\"url\":\"" + apiBase + "/sobjects/" + objectName + "/\","
-                        + "\"referenceId\":\"ins_" + i + "\","
-                        + "\"body\":" + bodies.get(i) + "}",
+                i -> {
+                    checkCancelled(); // polled between composite chunks so cancel() can stop a large INSERT
+                    return "{\"method\":\"POST\",\"url\":\"" + apiBase + "/sobjects/" + objectName + "/\","
+                            + "\"referenceId\":\"ins_" + i + "\","
+                            + "\"body\":" + bodies.get(i) + "}";
+                },
                 (cs, ce, result) -> {
                     if (result.statusCode() != 200) {
                         throw new SQLException("Composite INSERT failed (HTTP " + result.statusCode() + "): "
@@ -1766,12 +1842,12 @@ public class SalesforceStatement implements Statement {
         if (sql == null || sql.trim().isEmpty()) {
             throw new SQLException("SQL statement cannot be null or empty");
         }
+        cancelled = false; // a cancel() only affects the execution it interrupts
         lastInsertedId = null; // generated keys belong to the most recent INSERT only
         closeLastResultSet();  // JDBC: an execution method implicitly closes the prior ResultSet
         int count = doExecuteUpdate(sql);
         // Per JDBC, after an update getResultSet() is null and getUpdateCount() is the count.
-        lastResultSet = null;
-        lastUpdateCount = count;
+        installResult(null, count);
         return count;
     }
 
@@ -1872,16 +1948,23 @@ public class SalesforceStatement implements Statement {
     }
 
     @Override public void close() throws SQLException {
-        if (closed) return;
-        closed = true;
-        if (lastResultSet != null) {
-            try { lastResultSet.close(); } catch (SQLException ignore) { /* best effort */ }
+        ResultSet toClose;
+        synchronized (lock) {
+            // Atomic check-then-act: two concurrent closers (app thread + the connection-close
+            // cascade) must not both run the cleanup body.
+            if (closed) return;
+            closed = true;
+            toClose = lastResultSet;
             lastResultSet = null;
+            batchStatements.clear();
         }
-        batchStatements.clear();
+        if (toClose != null) {
+            try { toClose.close(); } catch (SQLException ignore) { /* best effort */ }
+        }
         // Prune ourselves from the connection's tracking list so a long-lived pooled connection
         // doesn't retain every statement it ever created (the list is otherwise only drained when
-        // the connection itself closes).
+        // the connection itself closes). Outside the lock: untrack takes the connection's
+        // statements monitor, and no lock ordering with the statement lock should be created.
         if (connection != null) {
             connection.untrack(this);
         }
@@ -1899,7 +1982,13 @@ public class SalesforceStatement implements Statement {
         if (seconds < 0) throw new SQLException("queryTimeout must be >= 0: " + seconds);
         this.queryTimeout = seconds;
     }
-    @Override public void cancel() throws SQLException { }
+    @Override public void cancel() throws SQLException {
+        checkClosed();
+        // Best-effort cancellation: the executing thread polls this flag between HTTP
+        // round-trips (see checkCancelled), which is the finest granularity available —
+        // an individual in-flight HTTP request cannot be aborted.
+        cancelled = true;
+    }
     @Override public SQLWarning getWarnings() throws SQLException { return null; }
     @Override public void clearWarnings() throws SQLException { }
     @Override public void setCursorName(String name) throws SQLException { }
@@ -1908,10 +1997,11 @@ public class SalesforceStatement implements Statement {
         if (sql == null || sql.trim().isEmpty()) {
             throw new SQLException("SQL statement cannot be null or empty");
         }
-        // Native SOQL pass-through: /* soql */ prefix always routes to executeQuery
+        // Native SOQL pass-through: /* soql */ prefix always routes to executeQuery.
+        // executeQuery()/executeUpdate() install the result state (under the statement lock)
+        // themselves, so no direct field writes happen here.
         if (isNativeSoql(sql)) {
-            lastResultSet = executeQuery(sql);
-            lastUpdateCount = -1;
+            executeQuery(sql);
             return true;
         }
         // Strip leading comments/parentheses before the keyword check so a SELECT preceded
@@ -1919,42 +2009,39 @@ public class SalesforceStatement implements Statement {
         // query path (the parser accepts these; only this dispatch heuristic misread them).
         String trimmedUpper = stripLeadingNoise(sql).toUpperCase(java.util.Locale.ROOT);
         if (trimmedUpper.startsWith("SELECT")) {
-            lastResultSet = executeQuery(sql);
-            lastUpdateCount = -1;
+            executeQuery(sql);
             return true;  // true = result is a ResultSet
         } else if (trimmedUpper.startsWith("CALL") || trimmedUpper.startsWith("{CALL")
                 || trimmedUpper.startsWith("{?=")) {
             // CALL might return a ResultSet or an update count
-            lastResultSet = null;
-            lastUpdateCount = executeUpdate(sql);
+            executeUpdate(sql);
             return false;
         } else {
-            lastResultSet = null;
-            lastUpdateCount = executeUpdate(sql);
+            executeUpdate(sql);
             return false; // false = result is an update count
         }
     }
     @Override public boolean execute(String sql, int autoGeneratedKeys) throws SQLException { return execute(sql); }
     @Override public boolean execute(String sql, int[] columnIndexes) throws SQLException { return execute(sql); }
     @Override public boolean execute(String sql, String[] columnNames) throws SQLException { return execute(sql); }
-    @Override public ResultSet getResultSet() throws SQLException { return lastResultSet; }
-    @Override public int getUpdateCount() throws SQLException { return lastUpdateCount; }
+    @Override public ResultSet getResultSet() throws SQLException { synchronized (lock) { return lastResultSet; } }
+    @Override public int getUpdateCount() throws SQLException { synchronized (lock) { return lastUpdateCount; } }
     @Override public boolean getMoreResults() throws SQLException {
         // This driver never produces multiple results. Per the Statement contract, move past
         // the current result: close the open ResultSet and set the update count to -1 so the
         // standard termination test (getMoreResults()==false && getUpdateCount()==-1) is
         // reachable instead of looping forever on a stale count.
         closeLastResultSet();
-        lastUpdateCount = -1;
+        synchronized (lock) { lastUpdateCount = -1; }
         return false;
     }
     @Override public boolean getMoreResults(int current) throws SQLException {
         if (current != KEEP_CURRENT_RESULT) {
             closeLastResultSet();
         } else {
-            lastResultSet = null; // keep it open, but stop tracking it as the current result
+            synchronized (lock) { lastResultSet = null; } // keep it open, but stop tracking it as the current result
         }
-        lastUpdateCount = -1;
+        synchronized (lock) { lastUpdateCount = -1; }
         return false;
     }
     @Override public void setFetchDirection(int direction) throws SQLException { }
@@ -1973,28 +2060,35 @@ public class SalesforceStatement implements Statement {
     @Override public int getResultSetHoldability() throws SQLException { return ResultSet.HOLD_CURSORS_OVER_COMMIT; }
     @Override public void addBatch(String sql) throws SQLException {
         checkClosed();
-        batchStatements.add(sql);
+        synchronized (lock) { batchStatements.add(sql); }
     }
     @Override public void clearBatch() throws SQLException {
         checkClosed();
-        batchStatements.clear();
+        synchronized (lock) { batchStatements.clear(); }
     }
     @Override public int[] executeBatch() throws SQLException {
         checkClosed();
-        if (batchStatements.isEmpty()) return new int[0];
+        cancelled = false; // a cancel() only affects the execution it interrupts
+        // Snapshot under the lock: a cross-thread close() clears batchStatements, and the
+        // composite build below interleaves list reads with HTTP round-trips, so the in-flight
+        // batch must iterate a private copy that a concurrent close() cannot mutate.
+        final List<String> batch;
+        synchronized (lock) { batch = new ArrayList<>(batchStatements); }
+        if (batch.isEmpty()) return new int[0];
 
         // Per JDBC, every command must report a status. Start all at EXECUTE_FAILED so any
         // sub-request the Composite response does not confirm as successful is reported as
         // failed rather than as a misleading 0.
-        int[] results = new int[batchStatements.size()];
+        int[] results = new int[batch.size()];
         Arrays.fill(results, Statement.EXECUTE_FAILED);
         String instanceUrl = connection.getInstanceUrl();
         String apiBase = "/services/data/" + API_VERSION;
 
         try {
-            CompositeApi.executeInChunks(connection, instanceUrl, apiBase, batchStatements.size(),
+            CompositeApi.executeInChunks(connection, instanceUrl, apiBase, batch.size(),
                     i -> {
-                        String batchSql = batchStatements.get(i).trim();
+                        checkCancelled(); // polled between composite chunks so cancel() can stop a large batch
+                        String batchSql = batch.get(i).trim();
                         String upperBatchSql = batchSql.toUpperCase(java.util.Locale.ROOT);
                         String refId = "ref" + i;
                         if (upperBatchSql.startsWith("INSERT")) return buildInsertSubrequest(batchSql, refId, apiBase);
@@ -2010,7 +2104,7 @@ public class SalesforceStatement implements Statement {
                         parseCompositeResults(result.body(), results, cs, ce);
                     });
         } finally {
-            batchStatements.clear();
+            synchronized (lock) { batchStatements.clear(); }
         }
 
         // Surface partial failures the JDBC way: BatchUpdateException carrying the counts.
