@@ -14,8 +14,16 @@
   <img src="https://img.shields.io/badge/Java-17%2B-blue?logo=openjdk" alt="Java 17+" />
   <img src="https://img.shields.io/badge/Salesforce_API-v62.0-00A1E0?logo=salesforce" alt="Salesforce API v62.0" />
   <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/tests-546_passing-brightgreen" alt="546 Tests Passing" />
+  <img src="https://img.shields.io/badge/tests-818_passing-brightgreen" alt="818 Tests Passing" />
   <img src="https://img.shields.io/badge/license-Apache_2.0-orange" alt="Apache 2.0" />
+</p>
+
+<p align="center">
+  <a href="https://varelma.com/docs/"><b>Setup &amp; Configuration Guide</b></a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://varelma.com/">varelma.com</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/jonpallas-varelma/salesforce-jdbc/issues">Issues</a>
 </p>
 
 ---
@@ -121,7 +129,7 @@ SQL String
 ### Build
 
 ```bash
-git clone https://github.com/varelma/salesforce-jdbc.git
+git clone https://github.com/jonpallas-varelma/salesforce-jdbc.git
 cd salesforce-jdbc
 mvn clean package
 ```
@@ -780,7 +788,7 @@ com.varelma.salesforce.jdbc
 ## Testing
 
 ```bash
-# Run all 546 tests
+# Run all tests
 mvn test
 
 # Run a specific test class
@@ -792,24 +800,27 @@ mvn test -Dtest="QueryExecutorTest\$JoinTests"
 
 ### Test Breakdown
 
+818 tests across 37 test classes. The main suites:
+
 | Test Class | Tests | Covers |
 |------------|-------|--------|
-| `SqlTokenizerTest` | 44 | Lexer: keywords, strings, numbers, operators, edge cases |
-| `SqlParserTest` | 68 | Parser: SELECT, INSERT, UPDATE, DELETE, JOINs, UNIONs, expressions |
+| `SqlTokenizerTest` | 45 | Lexer: keywords, strings, numbers, operators, edge cases |
+| `SqlParserTest` | 78 | Parser: SELECT, INSERT, UPDATE, DELETE, JOINs, UNIONs, expressions |
 | `SqlParserDdlTest` | 33 | Parser: CREATE TABLE, ALTER TABLE, DROP TABLE, CALL statement |
-| `SoqlTranslatorTest` | 34 | SQL-to-SOQL translation, BETWEEN rewrite, client-side detection |
-| `JoinTranslatorTest` | 38 | JOIN-to-SOQL translation, analysis, SOQL generation, JSON parsing |
+| `SoqlTranslatorTest` | 43 | SQL-to-SOQL translation, BETWEEN rewrite, client-side detection |
+| `JoinTranslatorTest` | 42 | JOIN-to-SOQL translation, analysis, SOQL generation, JSON parsing |
 | `QueryExecutorTest` | 57 | Expression evaluation, JOINs, set operations, GROUP BY, DISTINCT |
-| `SalesforceStatementTest` | 70 | End-to-end statement execution, batch DML, wildcard expansion, native SOQL pass-through |
-| `CsvWriterTest` | 17 | RFC 4180 CSV generation, quoting, null handling, special characters |
+| `SalesforceStatementTest` | 36 | End-to-end statement execution, batch DML, wildcard expansion, native SOQL pass-through |
+| `CsvWriterTest` | 19 | RFC 4180 CSV generation, quoting, null handling, special characters |
 | `BulkApiClientTest` | 17 | Bulk API lifecycle, job creation, CSV upload, polling, error handling |
 | `SalesforceDataSourceTest` | 17 | DataSource properties, connection building, wrapper interface |
-| `ToolingApiClientTest` | 20 | DDL execution, type mapping, name normalisation, drop/alter flow |
+| `ToolingApiClientTest` | 22 | DDL execution, type mapping, name normalisation, drop/alter flow |
 | `SalesforceCallableStatementTest` | 10 | Procedure name extraction, JDBC/SQL CALL syntax parsing |
-| `InformationSchemaHandlerTest` | 11 | Virtual views structure, result columns, multi-row output |
+| `InformationSchemaHandlerTest` | 10 | Virtual views structure, result columns, multi-row output |
 | `SqlParserMergeUpsertTest` | 27 | UPSERT INTO, MERGE INTO (KEY, USING/ON/WHEN), values, errors |
 | `SalesforceResultSetStreamingTest` | 26 | Streaming mode, fetch size, progress, total size, navigation |
 | `BulkApiUpsertTest` | 8 | Bulk API upsert lifecycle, job creation, error handling |
+| `SecurityTest` | 45 | SOQL injection prevention, JSON string escaping, Apex endpoint name validation |
 
 ---
 
@@ -820,10 +831,9 @@ mvn test -Dtest="QueryExecutorTest\$JoinTests"
 - **RENAME COLUMN** &mdash; not supported by Salesforce. Drop and recreate the field instead.
 - **No connection encryption configuration** &mdash; all connections use HTTPS (enforced), but TLS version and cipher suite selection is delegated to the JVM defaults.
 - **No `refresh_token` grant support** &mdash; "refreshing" an expired/401'd token really means re-running the full configured auth flow (password/JWT/client_credentials) from scratch; the driver never requests or stores a `refresh_token`.
-- **`Connection.abort(Executor)` differs from `close()`** &mdash; `abort()` only flips the closed flag; unlike `close()`, it does not close tracked `Statement`s or shut down the underlying HTTP client, which can leak resources if a pool library uses `abort()` for forced eviction.
 - **`SalesforceDataSource` is not `Serializable`/`Referenceable`** &mdash; JNDI providers that bind objects by serialization or by dereferencing a `javax.naming.Reference` cannot bind a live instance; only reflection-based bean-property container mechanisms work.
 - **`jdbcCompliant()` returns `false`**, and `getJDBCMajorVersion()`/`getJDBCMinorVersion()` report `0`/`0` rather than a real JDBC spec version. `DatabaseMetaData.supportsGetGeneratedKeys()` also reports `false` even though `Statement.getGeneratedKeys()` is actually implemented and works &mdash; don't gate on the capability flag.
-- **Thread safety** &mdash; `Connection`, `Statement`, and `ResultSet` instances are not thread-safe (consistent with JDBC spec). Use one instance per thread, or synchronise externally.
+- **Thread safety** &mdash; `Connection` is thread-safe: pool maintenance threads may call `isValid()`, `close()`, or `abort()` concurrently with application threads. `Statement` and `ResultSet` are single-thread-use, except that `close()` and `cancel()` are safe from another thread. `DatabaseMetaData` is safe for concurrent metadata access.
 
 ---
 
@@ -840,6 +850,14 @@ mvn test -Dtest="QueryExecutorTest\$JoinTests"
 - [x] ~~Native SOQL pass-through~~ &mdash; `/* soql */` prefix bypasses parser for advanced SOQL features
 - [x] ~~Encrypted vault credential storage~~ &mdash; AES-256-GCM for any vault filename ending in `.enc`, keyed by `VAULT_KEY`
 - [ ] Maven Central publication
+
+---
+
+## Documentation
+
+- **[Setup &amp; Configuration Guide](https://varelma.com/docs/)** &mdash; every connection property, all three OAuth flows, the credential vault, pooling, Bulk API, streaming, DDL, and troubleshooting. Source: [`docs/setup.html`](docs/setup.html).
+- **[varelma.com](https://varelma.com/)** &mdash; overview of how the translation pipeline works.
+- **[SECURITY.md](SECURITY.md)** &mdash; how to report a vulnerability.
 
 ---
 

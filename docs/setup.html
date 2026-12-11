@@ -247,6 +247,7 @@
   <div class="brand">
     <h1>Salesforce JDBC Driver</h1>
     <div class="tagline">Setup &amp; Configuration Guide</div>
+    <div class="tagline"><a href="https://varelma.com/">varelma.com</a> &middot; <a href="https://github.com/jonpallas-varelma/salesforce-jdbc">GitHub</a></div>
     <div class="badges">
       <span class="badge">Java 17+</span>
       <span class="badge">API v62.0</span>
@@ -287,7 +288,7 @@
 <section id="installation">
 <h2>3. Installation</h2>
 <p>Build the driver JAR from source:</p>
-<div class="codewrap"><span class="lang">bash</span><button class="copy-btn">Copy</button><pre><code>git clone https://github.com/varelma/salesforce-jdbc.git
+<div class="codewrap"><span class="lang">bash</span><button class="copy-btn">Copy</button><pre><code>git clone https://github.com/jonpallas-varelma/salesforce-jdbc.git
 cd salesforce-jdbc
 mvn clean package</code></pre></div>
 <p>The JAR is produced at <code>target/salesforce-jdbc-0.1.0-SNAPSHOT.jar</code>. Add it to your application's classpath, or point your SQL client's driver manager at it (see <a href="#tool-setup">Tool-Specific Setup</a>).</p>
@@ -610,10 +611,7 @@ cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com"
 
 <h3 id="connection-validation">9.5 Connection Validation</h3>
 <p><code>Connection.isValid(timeout)</code> issues a lightweight <code>GET /services/data/v62.0/limits</code> call through the connection's own request pipeline (so it also benefits from the automatic 401-retry). It returns <code>true</code> only on HTTP 200 — any exception, including a timeout, is caught and reported as <code>false</code> rather than thrown. A negative <code>timeout</code> argument throws <code>SQLException: Timeout value must not be negative</code>. This makes pool libraries like HikariCP able to detect and evict stale connections.</p>
-<div class="callout warn">
-  <span class="tag">Gotcha — <code>abort()</code> is not the same as <code>close()</code></span>
-  <p><code>Connection.abort(Executor)</code> only flips the connection's internal closed flag. Unlike <code>close()</code>, it does <strong>not</strong> close tracked child <code>Statement</code>s and does <strong>not</strong> shut down the underlying <code>HttpClient</code>. If your pool library forcibly evicts connections via <code>abort()</code> rather than <code>close()</code>, the connection's HTTP resources (selector thread, open sockets on Java 21+) are left unreleased.</p>
-</div>
+<p><code>Connection.abort(Executor)</code> marks the connection closed immediately and releases its resources on the supplied executor: tracked <code>Statement</code>s are closed and the underlying <code>HttpClient</code> is shut down, the same cleanup <code>close()</code> performs.</p>
 </section>
 
 <section id="tool-setup">
@@ -832,7 +830,7 @@ String result = cs.getString(1);</code></pre></div>
   <li><strong>No <code>refresh_token</code> grant support.</strong> "Refreshing" a token really means re-running the full configured auth flow from scratch.</li>
   <li><strong><code>jdbcCompliant()</code> returns <code>false</code></strong>, and <code>getJDBCMajorVersion()</code>/<code>getJDBCMinorVersion()</code> report <code>0</code>/<code>0</code> rather than a real JDBC spec version.</li>
   <li><strong><code>DatabaseMetaData.supportsGetGeneratedKeys()</code> reports <code>false</code></strong> even though <code>Statement.getGeneratedKeys()</code> is actually implemented and works — a real inconsistency between the capability flag and behavior. Don't gate on the capability flag; just try it.</li>
-  <li><strong>Thread safety.</strong> <code>Connection</code>, <code>Statement</code>, and <code>ResultSet</code> instances are not thread-safe, consistent with the JDBC spec — use one instance per thread, or synchronize externally.</li>
+  <li><strong>Thread safety.</strong> <code>Connection</code> is thread-safe: pool maintenance threads may call <code>isValid()</code>, <code>close()</code>, or <code>abort()</code> concurrently with application threads. <code>Statement</code> and <code>ResultSet</code> are single-thread-use, except that <code>close()</code> and <code>cancel()</code> are safe from another thread. <code>DatabaseMetaData</code> is safe for concurrent metadata access.</li>
 </ul>
 
 <div class="callout good">

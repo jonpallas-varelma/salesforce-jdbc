@@ -3,6 +3,19 @@
   <groupId>com.varelma.salesforce.jdbc</groupId>
   <artifactId>salesforce-jdbc</artifactId>
   <version>0.1.0-SNAPSHOT</version>
+  <name>Salesforce JDBC Driver</name>
+  <description>Pure-Java JDBC driver that translates SQL to SOQL and queries Salesforce over the REST API</description>
+  <url>https://github.com/jonpallas-varelma/salesforce-jdbc</url>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+  <scm>
+    <url>https://github.com/jonpallas-varelma/salesforce-jdbc</url>
+    <connection>scm:git:https://github.com/jonpallas-varelma/salesforce-jdbc.git</connection>
+  </scm>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -12,13 +25,13 @@
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-api</artifactId>
-      <version>5.9.3</version>
+      <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
     <dependency>
       <groupId>org.junit.jupiter</groupId>
       <artifactId>junit-jupiter-engine</artifactId>
-      <version>5.9.3</version>
+      <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
@@ -27,7 +40,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
-        <version>3.1.2</version>
+        <version>3.6.1</version>
         <configuration>
           <useModulePath>false</useModulePath>
         </configuration>
