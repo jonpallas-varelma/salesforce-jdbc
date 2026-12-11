@@ -252,7 +252,7 @@
       <span class="badge">Java 17+</span>
       <span class="badge">API v62.0</span>
       <span class="badge">Driver 0.1.0-SNAPSHOT</span>
-      <span class="badge verified">Verified against source 2026-07-02</span>
+      <span class="badge verified">Verified against source 2026-12-11</span>
     </div>
   </div>
   <div id="toc"></div>
@@ -329,15 +329,16 @@ try (Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);
 
 <section id="jdbc-url">
 <h2>5. JDBC URL Format</h2>
-<p>The driver accepts any URL starting with the literal prefix <code>jdbc:salesforce:</code> (case-sensitive; anything else causes <code>acceptsURL()</code> to return <code>false</code>, so <code>DriverManager</code> silently skips this driver rather than erroring).</p>
+<p>The driver accepts the bare string <code>jdbc:salesforce</code> and any URL starting with the literal prefix <code>jdbc:salesforce:</code> (both case-sensitive; anything else causes <code>acceptsURL()</code> to return <code>false</code>, so <code>DriverManager</code> silently skips this driver rather than erroring).</p>
 <table>
 <thead><tr><th>Form</th><th>Behavior</th></tr></thead>
 <tbody>
 <tr><td><code>jdbc:salesforce:</code></td><td>Recommended form. All configuration comes from the <code>Properties</code> object — this is the form used throughout this guide and by <code>SalesforceDataSource</code> internally.</td></tr>
+<tr><td><code>jdbc:salesforce</code></td><td>Bare form with no colon, as some GUI tools store it. Behaves exactly like <code>jdbc:salesforce:</code>.</td></tr>
 <tr><td><code>jdbc:salesforce:https://mycompany.my.salesforce.com</code></td><td>The URL suffix is used as <code>loginUrl</code> <strong>only if</strong> the <code>Properties</code> object does not already contain a <code>loginUrl</code> entry. An explicit <code>loginUrl</code> property always wins.</td></tr>
 </tbody>
 </table>
-<p>If a URL suffix is present and does not start with <code>https://</code> (checked case-insensitively), the driver throws immediately, before attempting authentication:</p>
+<p>With an explicit <code>loginUrl</code> property the suffix is ignored and not validated. Otherwise, a suffix that does not start with <code>https://</code> (checked case-insensitively) makes the driver throw immediately, before attempting authentication:</p>
 <div class="codewrap"><span class="lang">text</span><button class="copy-btn">Copy</button><pre><code>SQLException: JDBC URL host must start with https:// : &lt;host&gt;</code></pre></div>
 <div class="callout">
   <span class="tag">Note</span>
@@ -359,12 +360,12 @@ try (Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);
 <tr><td><code>privateKey</code></td><td><span class="req cond">Conditional</span></td><td>—</td><td>PEM-encoded <strong>PKCS#8</strong> RSA private key. Required for the <code>jwt</code> flow only. PKCS#1 keys are not accepted — see <a href="#auth-jwt">JWT Bearer Flow</a>.</td></tr>
 <tr><td><code>loginUrl</code></td><td><span class="req no">No</span></td><td><code>https://login.salesforce.com</code></td><td>OAuth login/token host. Use <code>https://test.salesforce.com</code> for sandboxes.</td></tr>
 <tr><td><code>authFlow</code></td><td><span class="req no">No</span></td><td><code>password</code></td><td>One of <code>password</code>, <code>jwt</code>, <code>client_credentials</code> (case-insensitive). <strong>An unrecognized value silently falls back to <code>password</code></strong> rather than raising an error — double-check spelling.</td></tr>
-<tr><td><code>loginTimeout</code></td><td><span class="req no">No</span></td><td>unset (no timeout)</td><td>Connect timeout in whole seconds, applied to the shared HTTP client. <strong>Not documented elsewhere</strong> — see the callout below for why it matters more than its name suggests.</td></tr>
+<tr><td><code>loginTimeout</code></td><td><span class="req no">No</span></td><td>unset (no timeout)</td><td>Connect timeout in whole seconds, applied to the shared HTTP client. See the callout below for why it matters more than its name suggests.</td></tr>
 <tr><td><code>streaming</code></td><td><span class="req no">No</span></td><td><code>false</code></td><td>Set to <code>true</code> for memory-efficient, forward-only streaming of large result sets. See <a href="#streaming">Streaming</a>.</td></tr>
 <tr><td><code>useBulkApi</code></td><td><span class="req no">No</span></td><td><code>false</code></td><td>Set to <code>true</code> to route large DML operations through Bulk API 2.0. See <a href="#bulk-api">Bulk API 2.0</a>.</td></tr>
 <tr><td><code>bulkThreshold</code></td><td><span class="req no">No</span></td><td><code>200</code></td><td>Row count <strong>strictly greater than</strong> which Bulk API is used (only when <code>useBulkApi=true</code>). Exactly 200 rows still uses the interactive API.</td></tr>
 <tr><td><code>bulkPollIntervalMs</code></td><td><span class="req no">No</span></td><td><code>2000</code></td><td>Milliseconds between Bulk API job status polls.</td></tr>
-<tr><td><code>bulkMaxPollMs</code></td><td><span class="req no">No</span></td><td><code>300000</code> (5 min, built-in)</td><td><strong>Not documented anywhere else.</strong> Overrides the ceiling on how long the driver polls a Bulk job before giving up with <code>SQLTimeoutException</code>. Only positive values override the built-in 5-minute default.</td></tr>
+<tr><td><code>bulkMaxPollMs</code></td><td><span class="req no">No</span></td><td><code>300000</code> (5 min, built-in)</td><td>Overrides the ceiling on how long the driver polls a Bulk job before giving up with <code>SQLTimeoutException</code>. Only positive values override the built-in 5-minute default. Cannot be set through <code>SalesforceDataSource</code>, which has no such bean property.</td></tr>
 </tbody>
 </table>
 
@@ -382,7 +383,7 @@ try (Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);
 <div class="grid-cards">
   <div class="card"><h4>Username / Password</h4><p>Simplest to set up. Best for development, testing, and quick scripts. Requires storing a user's password.</p></div>
   <div class="card"><h4>JWT Bearer</h4><p>Server-to-server, no interactive user credentials. Best for production integrations and CI pipelines.</p></div>
-  <div class="card"><h4>Client Credentials</h4><p>Server-to-server with no user context at all. Simplest production setup when you don't need per-user data access.</p></div>
+  <div class="card"><h4>Client Credentials</h4><p>Server-to-server with no username or password; Salesforce runs the session as the Connected App's configured Run As user. Simplest production setup when you don't need per-user data access.</p></div>
 </div>
 
 <h3 id="auth-password">7.1 Username / Password Flow</h3>
@@ -417,7 +418,7 @@ Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code>
 </ul>
 <div class="callout danger">
   <span class="tag">Requirement — PKCS#8 only</span>
-  <p>The private key loader strips only the literal <code>-----BEGIN PRIVATE KEY-----</code> / <code>-----END PRIVATE KEY-----</code> markers. A <strong>PKCS#1</strong> key (header <code>-----BEGIN RSA PRIVATE KEY-----</code>, the default output of <code>openssl genrsa</code>) is not recognized and will fail with <code>IllegalArgumentException: Illegal base64 character 2d</code>. Convert it first:</p>
+  <p>The private key loader strips only the literal <code>-----BEGIN PRIVATE KEY-----</code> / <code>-----END PRIVATE KEY-----</code> markers and whitespace. A <strong>PKCS#1</strong> key (header <code>-----BEGIN RSA PRIVATE KEY-----</code>, the default output of <code>openssl genrsa</code> before OpenSSL 3.0 and in LibreSSL) or an encrypted PKCS#8 key (<code>-----BEGIN ENCRYPTED PRIVATE KEY-----</code>) is not recognized, and the connection fails with <code>SQLException: Failed to authenticate: Illegal base64 character 2d</code>. Convert it first:</p>
 </div>
 <div class="codewrap"><span class="lang">bash</span><button class="copy-btn">Copy</button><pre><code># Generate a new PKCS#8 key directly (recommended):
 openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out server.key.pem
@@ -429,11 +430,11 @@ openssl pkcs8 -topk8 -nocrypt -in pkcs1-key.pem -out server.key.pem
 openssl req -new -x509 -key server.key.pem -out server.crt -days 365</code></pre></div>
 
 <h3 id="auth-client-credentials">7.3 Client Credentials Flow</h3>
-<p>No user context at all — only <code>clientId</code> and <code>clientSecret</code>.</p>
+<p>No username or password — only <code>clientId</code> and <code>clientSecret</code>. Salesforce runs the session as the Run As user configured on the Connected App, and accepts this grant only on your My Domain host, so set <code>loginUrl</code> to it rather than <code>login.salesforce.com</code>.</p>
 <div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>Properties props = new Properties();
 props.setProperty("clientId",     "3MVG9...");
 props.setProperty("clientSecret", "1234567890ABCDEF");
-props.setProperty("loginUrl",     "https://login.salesforce.com");
+props.setProperty("loginUrl",     "https://mycompany.my.salesforce.com");
 props.setProperty("authFlow",     "client_credentials");
 
 Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code></pre></div>
@@ -471,7 +472,7 @@ Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code>
 </div>
 
 <h3>8.1 Plaintext vault (no <code>.enc</code> suffix)</h3>
-<p>Default path when no path is given: <code>~/.vault/vault.json.enc</code> — but for a plaintext file, use a different name, e.g. <code>~/.vault/vault.json</code>:</p>
+<p>Default path when no path is given: <code>~/.vault/vault.json.enc</code> — but for a plaintext file, use a different name, e.g. <code>~/.vault/vault.json</code>. Pass the full path: the driver does not expand <code>~</code>.</p>
 <div class="codewrap"><span class="lang">json</span><button class="copy-btn">Copy</button><pre><code>{
   "clientId": "YOUR_CLIENT_ID",
   "clientSecret": "YOUR_CLIENT_SECRET",
@@ -493,6 +494,10 @@ props.setProperty("loginUrl",      vault.get("loginUrl"));
 props.setProperty("authFlow",      vault.get("authFlow"));
 
 Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code></pre></div>
+<div class="callout">
+  <span class="tag">Note</span>
+  <p><code>vault.get(key)</code> returns <code>null</code> for a key the file does not contain, and <code>Properties.setProperty</code> throws <code>NullPointerException</code> on a null value — copy only the keys your vault defines (for example, drop the <code>securityToken</code> line if you do not store one). Only top-level values are read; nested objects and arrays are skipped.</p>
+</div>
 
 <h3>8.2 Encrypted vault (<code>.enc</code> suffix)</h3>
 <p>Set the <code>VAULT_KEY</code> environment variable to a passphrase of your choosing — the driver derives the AES-256 key as <code>SHA-256(VAULT_KEY)</code>:</p>
@@ -580,16 +585,18 @@ try (Connection conn = ds.getConnection();
 }</code></pre></div>
 
 <h3 id="c3p0">9.3 C3P0</h3>
-<p>C3P0's <code>ComboPooledDataSource</code> is typically wired to the driver class and JDBC URL directly, rather than to the <code>SalesforceDataSource</code> bean — connection properties go through <code>getProperties()</code>:</p>
+<p>C3P0's <code>ComboPooledDataSource</code> is typically wired to the driver class and JDBC URL directly, rather than to the <code>SalesforceDataSource</code> bean — connection properties go through <code>setProperties(...)</code>:</p>
 <div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>ComboPooledDataSource cpds = new ComboPooledDataSource();
-cpds.setDriverClass("com.varelma.salesforce.jdbc.SalesforceDriver");
+cpds.setDriverClass("com.varelma.salesforce.jdbc.SalesforceDriver"); // declares PropertyVetoException
 cpds.setJdbcUrl("jdbc:salesforce:");
 
-cpds.getProperties().setProperty("clientId",      "YOUR_CLIENT_ID");
-cpds.getProperties().setProperty("clientSecret",  "YOUR_CLIENT_SECRET");
-cpds.getProperties().setProperty("username",      "you@example.com");
-cpds.getProperties().setProperty("password",      "yourPassword");
-cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com");</code></pre></div>
+Properties p = new Properties();
+p.setProperty("clientId",      "YOUR_CLIENT_ID");
+p.setProperty("clientSecret",  "YOUR_CLIENT_SECRET");
+p.setProperty("username",      "you@example.com");
+p.setProperty("password",      "yourPassword");
+p.setProperty("loginUrl",      "https://login.salesforce.com");
+cpds.setProperties(p);</code></pre></div>
 <div class="callout">
   <span class="tag">Note</span>
   <p>This pattern (driver class + URL + properties) does not exercise the <code>SalesforceDataSource</code> bean at all — it's the standard <code>Driver</code>-based approach that any C3P0-compatible driver supports. If your pooling layer specifically requires a <code>DataSource</code> bean rather than a <code>Driver</code>, use the HikariCP-style <code>setDataSourceClassName</code> pattern instead where supported.</p>
@@ -602,8 +609,8 @@ cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com"
 </div>
 
 <h3 id="connection-validation">9.5 Connection Validation</h3>
-<p><code>Connection.isValid(timeout)</code> issues a lightweight <code>GET /services/data/v62.0/limits</code> call through the connection's own request pipeline (so it also benefits from the automatic 401-retry). It returns <code>true</code> only on HTTP 200 — any exception, including a timeout, is caught and reported as <code>false</code> rather than thrown. A negative <code>timeout</code> argument throws <code>SQLException: Timeout value must not be negative</code>. This makes pool libraries like HikariCP able to detect and evict stale connections.</p>
-<p><code>Connection.abort(Executor)</code> marks the connection closed immediately and releases its resources on the supplied executor: tracked <code>Statement</code>s are closed and the underlying <code>HttpClient</code> is shut down, the same cleanup <code>close()</code> performs.</p>
+<p><code>Connection.isValid(timeout)</code> issues a lightweight <code>GET /services/data/v62.0/limits</code> call through the connection's own request pipeline (so it also benefits from the automatic 401-retry). It returns <code>true</code> only on HTTP 200 — any exception, including a timeout, is caught and reported as <code>false</code> rather than thrown. A negative <code>timeout</code> argument throws <code>SQLException: Timeout value must not be negative: &lt;timeout&gt;</code>. This makes pool libraries like HikariCP able to detect and evict stale connections.</p>
+<p><code>Connection.abort(Executor)</code> marks the connection closed immediately and releases its resources on the supplied executor: tracked <code>Statement</code>s are closed and, on Java 21 or later, the underlying <code>HttpClient</code> is shut down — the same cleanup <code>close()</code> performs. Java 17–20 has no shutdown API for the client, so there it is left to garbage collection.</p>
 </section>
 
 <section id="tool-setup">
@@ -620,7 +627,7 @@ cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com"
   <li>Set <strong>Driver Name</strong>: <code>Salesforce</code>; <strong>Class Name</strong>: <code>com.varelma.salesforce.jdbc.SalesforceDriver</code>; <strong>URL Template</strong>: <code>jdbc:salesforce:</code>.</li>
   <li>Under the <strong>Libraries</strong> tab, click <strong>Add File</strong> and select <code>salesforce-jdbc-0.1.0-SNAPSHOT.jar</code>.</li>
   <li>Click <strong>OK</strong>, then create a new connection using the Salesforce driver.</li>
-  <li>In the connection's <strong>Driver properties</strong> tab, add each required property from the <a href="#connection-properties">reference table</a> as a name/value pair (<code>clientId</code>, <code>clientSecret</code>, <code>username</code>, <code>password</code>, <code>securityToken</code>, <code>loginUrl</code>, <code>authFlow</code>).</li>
+  <li>In the connection's <strong>Driver properties</strong> tab, add the properties your auth flow needs from the <a href="#connection-properties">reference table</a> as name/value pairs. For the default password flow that is <code>clientId</code>, <code>clientSecret</code>, <code>username</code> and <code>password</code>; <code>securityToken</code>, <code>loginUrl</code> and <code>authFlow</code> are optional.</li>
 </ol>
 
 <h3 id="datagrip">10.2 IntelliJ DataGrip</h3>
@@ -646,21 +653,18 @@ cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com"
 <section id="bulk-api">
 <h2>11. Bulk API 2.0 Configuration</h2>
 <p>For large data volumes, set <code>useBulkApi=true</code> to route large DML operations through Salesforce's asynchronous, CSV-based Bulk API 2.0 instead of the interactive REST/Composite APIs.</p>
-<div class="codewrap"><span class="lang">json</span><button class="copy-btn">Copy</button><pre><code>{
-  "clientId": "...",
-  "useBulkApi": "true",
-  "bulkThreshold": "200",
-  "bulkPollIntervalMs": "2000",
-  "bulkMaxPollMs": "600000"
-}</code></pre></div>
+<div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>props.setProperty("useBulkApi",         "true");
+props.setProperty("bulkThreshold",      "200");
+props.setProperty("bulkPollIntervalMs", "2000");
+props.setProperty("bulkMaxPollMs",      "600000");</code></pre></div>
 <table>
 <thead><tr><th>Setting</th><th>Effect</th></tr></thead>
 <tbody>
-<tr><td><code>useBulkApi=false</code> (default)</td><td>All DML uses interactive APIs (sObject REST + Composite API, 25 requests/round-trip).</td></tr>
-<tr><td><code>useBulkApi=true</code></td><td>DML affecting <strong>more than</strong> <code>bulkThreshold</code> rows (default 200) routes to Bulk API 2.0. At or below the threshold, interactive APIs are still used.</td></tr>
+<tr><td><code>useBulkApi=false</code> (default)</td><td>All DML uses interactive APIs: sObject REST for single rows, the Composite API (25 subrequests per call) for multi-row INSERT/UPSERT and JDBC batches, and sObject Collections (200 records per call) for UPDATE/DELETE that match several rows.</td></tr>
+<tr><td><code>useBulkApi=true</code></td><td>A single statement affecting <strong>more than</strong> <code>bulkThreshold</code> rows (default 200) routes to Bulk API 2.0. At or below the threshold, interactive APIs are still used. JDBC batches (<code>addBatch()</code>/<code>executeBatch()</code>) never use Bulk, whatever their size.</td></tr>
 </tbody>
 </table>
-<p>The full job lifecycle is managed for you: create job → upload CSV → close job → poll until <code>JobComplete</code> → collect results (or failed-row details).</p>
+<p>The full job lifecycle is managed for you: create job → upload CSV → close job → poll until <code>JobComplete</code> → fetch failed-row details if any row failed. In that case the statement throws <code>SQLException</code> carrying the failed count and the first row's error; rows that succeeded stay committed.</p>
 
 <div class="callout warn">
   <span class="tag">Gotcha — nulling a field in bulk UPDATE/UPSERT</span>
@@ -686,7 +690,7 @@ ResultSet rs = stmt.executeQuery("SELECT Id, Name FROM Account");
 
 SalesforceResultSet sfRs = (SalesforceResultSet) rs;
 while (rs.next()) {
-    int total = sfRs.getTotalSize();        // -1 until the first page is parsed, then fixed
+    int total = sfRs.getTotalSize();        // rows matched by the query; -1 for client-side-executed queries
     long consumed = sfRs.getRowsConsumed();  // increments once per next() call only
     boolean more = sfRs.hasMorePages();
 }</code></pre></div>
@@ -697,7 +701,8 @@ while (rs.next()) {
 <tr><td>Streaming (<code>streaming=true</code>)</td><td>Only the current page retained; earlier pages are discarded as soon as the next page is fetched</td><td>Forward-only — scrolling methods throw <code>SQLException</code></td></tr>
 </tbody>
 </table>
-<p><code>setFetchSize(int)</code> is silently clamped to the 200–2000 range Salesforce allows (values below 200 are raised, above 2000 are lowered); it must be set on the <code>Statement</code> <em>before</em> calling <code>executeQuery()</code> to affect that query's initial page and all subsequent pages.</p>
+<p>Streaming applies only to queries the driver runs as a single SOQL query. Queries executed client-side (multi-table or <code>RIGHT</code>/<code>FULL</code> JOINs, <code>UNION</code>, <code>CASE</code>, <code>DISTINCT</code> and so on) and <code>INFORMATION_SCHEMA</code> views are always fully buffered, whatever the <code>streaming</code> setting.</p>
+<p><code>setFetchSize(int)</code> is silently clamped to the 200–2000 range Salesforce allows (1–199 becomes 200, above 2000 becomes 2000; <code>0</code> is ignored and keeps the current value, 2000 by default); it must be set on the <code>Statement</code> <em>before</em> calling <code>executeQuery()</code> to affect that query's initial page and all subsequent pages.</p>
 <div class="callout">
   <span class="tag">Note</span>
   <p>Negative <code>fetchSize</code> behaves inconsistently between classes: <code>Statement.setFetchSize(-1)</code> throws <code>SQLException</code>, while <code>ResultSet.setFetchSize(-1)</code> silently does nothing. Stick to positive values on both.</p>
@@ -716,7 +721,7 @@ while (rs.next()) {
 <tr><td><code>VARCHAR(n)</code>, n &gt; 255</td><td>Long Text Area</td><td>length = <code>min(n, 131072)</code> — silently clamped to Salesforce's cap, not passed through as-is.</td></tr>
 <tr><td><code>TEXT</code> / <code>CLOB</code></td><td>Long Text Area</td><td>length fixed at 32768, regardless of any declared length.</td></tr>
 <tr><td><code>INTEGER</code> / <code>INT</code> / <code>SMALLINT</code> / <code>BIGINT</code></td><td>Number</td><td>precision=18, scale=0, fixed (all four map identically).</td></tr>
-<tr><td><code>DECIMAL(p,s)</code> / <code>NUMERIC(p,s)</code></td><td>Number</td><td>Missing precision/scale default to 18/0. Precision clamped to max 18; scale clamped to max 17 and forced below precision. <code>DECIMAL(38,10)</code> silently becomes <code>Number(18,10)</code> — no error.</td></tr>
+<tr><td><code>DECIMAL(p,s)</code> / <code>NUMERIC(p,s)</code></td><td>Number</td><td>Missing precision/scale default to 18/0. The single-argument form is treated as having no precision, so <code>DECIMAL(10)</code> creates <code>Number(18,0)</code>. Precision clamped to max 18; scale clamped to max 17 and forced below precision. <code>DECIMAL(38,10)</code> silently becomes <code>Number(18,10)</code> — no error.</td></tr>
 <tr><td><code>FLOAT</code> / <code>DOUBLE</code></td><td>Number</td><td>precision=18, scale=2, fixed.</td></tr>
 <tr><td><code>BOOLEAN</code></td><td>Checkbox</td><td>If no <code>DEFAULT</code> is given, the driver auto-injects <code>defaultValue: false</code> — Salesforce requires Checkbox fields to declare one.</td></tr>
 <tr><td><code>DATE</code></td><td>Date</td><td>—</td></tr>
@@ -727,7 +732,7 @@ while (rs.next()) {
 </table>
 
 <h4>Constraints</h4>
-<p><code>PRIMARY KEY</code> columns get both <code>unique=true</code> and <code>externalId=true</code> on the underlying <code>CustomField</code> (making them usable as an Upsert external ID). <code>UNIQUE</code> columns get <code>unique=true</code> only. <code>FOREIGN KEY</code> constraints are parsed but not enforced — informational only.</p>
+<p><code>PRIMARY KEY</code> columns get both <code>unique=true</code> and <code>externalId=true</code> on the underlying <code>CustomField</code> (making them usable as an Upsert external ID). <code>UNIQUE</code> columns get <code>unique=true</code> only. <code>FOREIGN KEY</code> constraints are parsed but not enforced — informational only. Constraints are recognised only at table level (<code>PRIMARY KEY (col)</code>, <code>UNIQUE (col)</code>): an inline <code>col VARCHAR(50) PRIMARY KEY</code> is a parse error. Within a column definition, <code>NOT NULL</code> must come before <code>DEFAULT</code>.</p>
 
 <div class="codewrap"><span class="lang">sql</span><button class="copy-btn">Copy</button><pre><code>CREATE TABLE Product (
     Name        VARCHAR(100) NOT NULL,
@@ -741,7 +746,7 @@ while (rs.next()) {
 
 <div class="callout warn">
   <span class="tag">Gotcha — DDL is not transactional</span>
-  <p><code>CREATE TABLE</code> creates the custom object first, then adds fields one at a time. If a field fails partway through, the driver best-effort auto-drops the just-created object before propagating the original error — but this is not atomic against concurrent readers, and a compensating-drop failure is attached as a suppressed exception rather than replacing the original error. <code>ALTER TABLE</code> actions (when multiple are given in one statement) apply one at a time with no rollback; a failure partway through leaves earlier actions applied.</p>
+  <p><code>CREATE TABLE</code> creates the custom object first, then adds fields one at a time. If a field fails partway through, the driver best-effort auto-drops the just-created object before propagating the original error — but this is not atomic against concurrent readers, and a compensating-drop failure is attached as a suppressed exception rather than replacing the original error. <code>ALTER TABLE</code> actions (when multiple are given in one statement) apply one at a time with no rollback; a failure partway through leaves earlier actions applied, and the error message gains the suffix <code>[N of M ALTER actions were already applied: ...; the statement is partially applied]</code>.</p>
 </div>
 <p><code>ALTER TABLE ... RENAME COLUMN</code> parses successfully but always throws at execution time — Salesforce does not support renaming custom fields:</p>
 <div class="codewrap"><span class="lang">text</span><button class="copy-btn">Copy</button><pre><code>SQLException: RENAME COLUMN is not supported by Salesforce. Drop and recreate the field instead.</code></pre></div>
@@ -749,7 +754,7 @@ while (rs.next()) {
 
 <section id="callable-statements">
 <h2>14. Callable Statements (Apex REST)</h2>
-<p><code>CALL</code> and JDBC's <code>{call ...}</code> escape syntax both map to <code>POST /services/apexrest/{procedureName}</code>. The procedure name must match <code>^[a-zA-Z][a-zA-Z0-9_/]*$</code> (the allowed <code>/</code> supports nested Apex REST <code>urlMapping</code> paths).</p>
+<p><code>CALL</code> and JDBC's <code>{call ...}</code> escape syntax both map to <code>POST /services/apexrest/{procedureName}</code>. With <code>prepareCall</code>, the procedure name must match <code>^[a-zA-Z][a-zA-Z0-9_/]*$</code> (the allowed <code>/</code> supports nested Apex REST <code>urlMapping</code> paths). A <code>CALL</code> run through a plain <code>Statement</code> is validated differently: each <code>/</code>-separated segment must match <code>[A-Za-z0-9_-]+</code>.</p>
 <div class="codewrap"><span class="lang">java</span><button class="copy-btn">Copy</button><pre><code>CallableStatement cs = conn.prepareCall("{call AccountService(?, ?)}");
 cs.setString(1, "updateStatus");
 cs.setString(2, "Active");
@@ -758,7 +763,7 @@ cs.execute(); // POST /services/apexrest/AccountService with {"args":["updateSta
 String result = cs.getString(1);</code></pre></div>
 <div class="callout warn">
   <span class="tag">Gotcha — <code>registerOutParameter</code> is a no-op</span>
-  <p>All six overloads of <code>registerOutParameter</code> do nothing — the JDBC-declared OUT type/position is entirely ignored. OUT values come purely from parsing the Apex REST JSON response body:</p>
+  <p>The six <code>int</code>-typed overloads of <code>registerOutParameter</code> do nothing — the JDBC-declared OUT type/position is entirely ignored. (The <code>SQLType</code>-typed overloads are not implemented and throw <code>SQLFeatureNotSupportedException</code>.) OUT values come purely from parsing the Apex REST JSON response body:</p>
 </div>
 <table>
 <thead><tr><th>Apex REST response body</th><th>Effect on OUT parameters</th></tr></thead>
@@ -770,7 +775,7 @@ String result = cs.getString(1);</code></pre></div>
 </table>
 <div class="callout">
   <span class="tag">Note</span>
-  <p><code>getDate</code>/<code>getTime</code>/<code>getTimestamp</code> OUT accessors always throw <code>SQLFeatureNotSupportedException</code>, even though the corresponding IN setters work fine. Retrieve date/time OUT values via <code>getString(...)</code> and parse manually. Named-parameter setters (<code>setString(String name, ...)</code>) throw <code>SQLFeatureNotSupportedException</code> as well — only positional (<code>int</code> index) setters are supported, since the Apex REST body is a positional <code>{"args":[...]}</code> array.</p>
+  <p><code>getDate</code>/<code>getTime</code>/<code>getTimestamp</code> OUT accessors always throw <code>SQLFeatureNotSupportedException</code>, even though the corresponding IN setters work fine. Retrieve date/time OUT values via <code>getString(...)</code> and parse manually. Named-parameter setters (<code>setString(String name, ...)</code>) throw <code>SQLFeatureNotSupportedException</code> as well — only positional (<code>int</code> index) setters are supported, since the Apex REST body is a positional <code>{"args":[...]}</code> array. Only values bound with setters are sent: literal arguments written in the SQL text (<code>{call Svc('a','b')}</code>) are dropped, and a call with no bound parameters posts <code>{}</code>.</p>
 </div>
 </section>
 
@@ -786,22 +791,26 @@ String result = cs.getString(1);</code></pre></div>
 <tr><td>Non-HTTPS token endpoint</td><td><code>Refusing to send credentials to a non-HTTPS token endpoint: &lt;url&gt;</code></td><td>Ensure <code>loginUrl</code> uses <code>https://</code>.</td></tr>
 <tr><td>Non-HTTPS URL-embedded host</td><td><code>JDBC URL host must start with https:// : &lt;host&gt;</code></td><td>Use <code>https://</code> in a <code>jdbc:salesforce:https://...</code> URL, or supply <code>loginUrl</code> as a property instead.</td></tr>
 <tr><td>Non-HTTPS instance URL from Salesforce</td><td><code>Instance URL must use HTTPS protocol</code></td><td>Extremely unlikely in practice; indicates an unusual org configuration.</td></tr>
-<tr><td>Malformed JWT private key (bad base64)</td><td><code>Illegal base64 character 2d</code></td><td>You supplied a PKCS#1 key. Convert with <code>openssl pkcs8 -topk8 -nocrypt</code> — see <a href="#auth-jwt">JWT Bearer Flow</a>.</td></tr>
-<tr><td>Malformed JWT private key (wrong DER structure)</td><td><code>InvalidKeySpecException: Unable to decode key</code></td><td>Confirm the key is a valid, unencrypted PKCS#8 RSA private key.</td></tr>
-<tr><td>Statement/Connection used after <code>close()</code></td><td><code>Connection is closed</code></td><td>Don't reuse a closed <code>Connection</code>/<code>Statement</code>; obtain a fresh one from your pool.</td></tr>
-<tr><td>Unsupported <code>addBatch()</code> entry</td><td><code>Unsupported batch statement: &lt;sql&gt;</code></td><td>Only INSERT/UPDATE/DELETE are valid in a batch — no SELECT or DDL.</td></tr>
+<tr><td>Malformed JWT private key (bad base64)</td><td><code>Failed to authenticate: Illegal base64 character 2d</code></td><td>You supplied a PKCS#1 or encrypted key. Convert with <code>openssl pkcs8 -topk8 -nocrypt</code> — see <a href="#auth-jwt">JWT Bearer Flow</a>.</td></tr>
+<tr><td>Malformed JWT private key (wrong DER structure)</td><td><code>Failed to authenticate: ...</code> with an <code>InvalidKeySpecException</code> cause (the text after the prefix comes from the JDK)</td><td>Confirm the key is a valid, unencrypted PKCS#8 RSA private key.</td></tr>
+<tr><td>Statement/Connection used after <code>close()</code></td><td><code>Connection is closed</code>, <code>Statement is closed</code> or <code>ResultSet is closed</code>, depending on the object</td><td>Don't reuse a closed <code>Connection</code>/<code>Statement</code>; obtain a fresh one from your pool. Closing a connection closes its statements.</td></tr>
+<tr><td>Unsupported <code>addBatch()</code> entry</td><td><code>Unsupported batch statement: &lt;sql&gt;</code></td><td>Only single-row <code>INSERT ... VALUES</code>, and <code>UPDATE</code>/<code>DELETE</code> with <code>WHERE Id = '...'</code>, are valid in a batch — no SELECT or DDL.</td></tr>
 <tr><td>Composite batch HTTP failure</td><td><code>Composite batch failed (HTTP &lt;code&gt;): &lt;body&gt;</code></td><td>Inspect the embedded body for the underlying Salesforce API error.</td></tr>
 <tr><td>Partial batch failure</td><td><code>BatchUpdateException: Batch execution had failures</code></td><td>Inspect <code>getUpdateCounts()</code> for per-statement results.</td></tr>
 <tr><td>INSERT/UPSERT column/value arity mismatch</td><td><code>Column count (n) does not match value count (m)</code></td><td>Check your column list matches each VALUES tuple.</td></tr>
 <tr><td>NULL key in MERGE/UPSERT</td><td><code>Key field value cannot be NULL for MERGE/UPSERT</code></td><td>The external ID / key column value can't be null.</td></tr>
 <tr><td>Attempted column rename</td><td><code>RENAME COLUMN is not supported by Salesforce. Drop and recreate the field instead.</code></td><td>Drop and recreate the field manually.</td></tr>
-<tr><td>Bulk job creation/upload/close failure</td><td><code>Bulk API: failed to create job (HTTP &lt;code&gt;): &lt;body&gt;</code> (similarly for upload/close)</td><td>Inspect the embedded Salesforce error body.</td></tr>
-<tr><td>Bulk job exceeded poll ceiling</td><td><code>Bulk API job &lt;id&gt; did not complete within &lt;ms&gt; ms ... the job is still running server-side</code></td><td>Raise <code>bulkMaxPollMs</code>, or check the job ID directly in Salesforce — it was <strong>not</strong> aborted.</td></tr>
+<tr><td>Bulk job creation/upload/close failure</td><td><code>Bulk API: failed to create job (HTTP &lt;code&gt;): &lt;body&gt;</code> (or <code>failed to create upsert job</code>, <code>failed to upload CSV</code>, <code>failed to close job</code>, <code>failed to poll job status</code>)</td><td>Inspect the embedded Salesforce error body.</td></tr>
+<tr><td>Bulk job exceeded poll ceiling</td><td><code>Bulk API job &lt;id&gt; did not complete within &lt;ms&gt; ms ... the job is still running server-side</code></td><td>Raise the <code>bulkMaxPollMs</code> connection property (it cannot be set through <code>SalesforceDataSource</code>), or check the job ID directly in Salesforce — it was <strong>not</strong> aborted.</td></tr>
 <tr><td>Vault file missing</td><td><code>Vault file not found: &lt;path&gt;</code></td><td>Check the path passed to <code>VaultReader.load(...)</code>.</td></tr>
 <tr><td>Encrypted vault, no key set</td><td><code>Encrypted vault requires the VAULT_KEY environment variable to be set for decryption: &lt;path&gt;</code></td><td>Set <code>VAULT_KEY</code> before loading a <code>.enc</code> vault.</td></tr>
 <tr><td>Encrypted vault, wrong key or corrupt file</td><td><code>Failed to decrypt vault (wrong VAULT_KEY or corrupt file): &lt;msg&gt;</code></td><td>Double-check <code>VAULT_KEY</code>, or that the file wasn't accidentally written as plaintext (see <a href="#vault-file">Credential Vault File</a>).</td></tr>
 <tr><td>Negative <code>isValid()</code> timeout</td><td><code>Timeout value must not be negative: &lt;timeout&gt;</code></td><td>Pass a timeout ≥ 0.</td></tr>
-<tr><td><code>unwrap()</code> to an unsupported interface</td><td><code>Not a wrapper for &lt;interface&gt;</code></td><td><code>unwrap()</code>/<code>isWrapperFor()</code> only succeed for types the driver's own classes are directly assignable to — there's no delegate object underneath.</td></tr>
+<tr><td><code>unwrap()</code> to an unsupported interface</td><td><code>Not a wrapper for &lt;interface&gt;</code></td><td><code>unwrap()</code>/<code>isWrapperFor()</code> only succeed for types the driver's own classes are directly assignable to — there's no delegate object underneath. <code>ResultSetMetaData</code> is the exception: its <code>unwrap()</code> always throws <code>Not a wrapper</code> and its <code>isWrapperFor()</code> always returns <code>false</code>.</td></tr>
+<tr><td>Encrypted vault file too small</td><td><code>Encrypted vault is too short to contain an IV and GCM tag</code></td><td>The <code>.enc</code> file is under 28 bytes, so it is not a real encrypted vault. Re-create it (see <a href="#vault-file">Credential Vault File</a>).</td></tr>
+<tr><td>Tool or pool tried to start a transaction</td><td><code>Transactions are not supported; auto-commit cannot be disabled</code></td><td>Leave auto-commit on in the tool or pool settings.</td></tr>
+<tr><td>Subquery the driver cannot run</td><td><code>Cannot evaluate expression: ExistsExpr</code> (or <code>InSubquery</code>, <code>SubqueryExpr</code>)</td><td>Rewrite without <code>EXISTS</code> or a scalar subquery, or simplify the query so a plain <code>IN (SELECT ...)</code> can be pushed down to SOQL — see <a href="#limitations">Known Limitations</a>.</td></tr>
+<tr><td>Client-side query too large</td><td><code>Client-side query exceeded the 50000-row limit while reading '&lt;table&gt;'. ...</code></td><td>Add a more selective <code>WHERE</code> clause, or reshape the query so it runs as SOQL.</td></tr>
 </tbody>
 </table>
 </section>
@@ -809,21 +818,24 @@ String result = cs.getString(1);</code></pre></div>
 <section id="limitations">
 <h2>16. Known Limitations</h2>
 <ul>
-  <li><strong>No transactions.</strong> <code>setAutoCommit(false)</code>, <code>commit()</code>, and <code>rollback()</code> all throw <code>SQLException</code> — the connection is always in auto-commit mode.</li>
+  <li><strong>No transactions.</strong> <code>setAutoCommit(false)</code>, <code>commit()</code>, and <code>rollback()</code> all throw <code>SQLException</code> — the connection is always in auto-commit mode. The SQL text <code>COMMIT</code>, <code>ROLLBACK</code>, <code>BEGIN</code> and <code>SET ...</code> sent through a <code>Statement</code> is accepted as a no-op.</li>
   <li><strong>No CTEs or window functions.</strong> <code>WITH</code> and <code>OVER</code>/<code>PARTITION BY</code> are not implemented — the tokenizer has no tokens for either.</li>
-  <li><strong>No derived-table subqueries in <code>FROM</code>.</strong> <code>FROM (SELECT ...) t</code> is not supported; only plain table/alias references are accepted there.</li>
+  <li><strong>No derived-table subqueries in <code>FROM</code>.</strong> <code>FROM (SELECT ...) t</code> is not supported; only plain table/alias references are accepted there. Comma joins (<code>FROM a, b</code>) are a parse error too; use <code>JOIN</code>.</li>
+  <li><strong>Subqueries work only when SOQL can run them.</strong> A simple <code>IN (SELECT ...)</code> is pushed down as a native SOQL semi-join. <code>EXISTS</code>/<code>NOT EXISTS</code>, scalar subqueries, and any <code>IN (SELECT ...)</code> that cannot be pushed down — because the subquery uses <code>DISTINCT</code>/<code>GROUP BY</code>/<code>HAVING</code>/<code>LIMIT</code>/<code>OFFSET</code>/JOIN/<code>UNION</code>, or because the outer query itself has to run client-side — fail with <code>SQLException: Cannot evaluate expression: ...</code>.</li>
+  <li><strong>Client-side execution is capped at 50,000 rows</strong> per table read and per join result. Beyond that the query fails rather than truncating.</li>
+  <li><strong><code>setQueryTimeout()</code> is not enforced.</strong> The value is stored and returned by <code>getQueryTimeout()</code> but never applied. <code>Connection.setNetworkTimeout()</code> is applied, as a per-request HTTP timeout.</li>
   <li><strong>JOIN-to-SOQL translation is narrower than "FK = Id" implies.</strong> Beyond the join shape, translation also requires: no <code>GROUP BY</code>/<code>DISTINCT</code>/<code>HAVING</code>, every SELECT item a bare column or function call (no <code>*</code>, <code>CASE</code>, <code>CAST</code>, arithmetic, or subqueries anywhere in SELECT/WHERE/HAVING/ORDER BY), and — for <code>LEFT JOIN</code> specifically — the child (FK-holding) table must be the <code>FROM</code>/primary table. A "parent-driven" LEFT JOIN (parent as <code>FROM</code>, child in the <code>LEFT JOIN</code> clause) always falls back to client-side execution, even though results are still correct.</li>
   <li><strong>DDL is non-transactional</strong> and <code>RENAME COLUMN</code> is unsupported (see <a href="#ddl">DDL</a>).</li>
   <li><strong>No TLS/cipher configuration.</strong> All connections use HTTPS (enforced at multiple points), but TLS version and cipher suite selection is delegated entirely to JVM defaults.</li>
   <li><strong>No <code>refresh_token</code> grant support.</strong> "Refreshing" a token really means re-running the full configured auth flow from scratch.</li>
   <li><strong><code>jdbcCompliant()</code> returns <code>false</code></strong>, and <code>getJDBCMajorVersion()</code>/<code>getJDBCMinorVersion()</code> report <code>0</code>/<code>0</code> rather than a real JDBC spec version.</li>
-  <li><strong><code>DatabaseMetaData.supportsGetGeneratedKeys()</code> reports <code>false</code></strong> even though <code>Statement.getGeneratedKeys()</code> is actually implemented and works — a real inconsistency between the capability flag and behavior. Don't gate on the capability flag; just try it.</li>
+  <li><strong><code>DatabaseMetaData.supportsGetGeneratedKeys()</code> reports <code>false</code></strong> even though <code>Statement.getGeneratedKeys()</code> is implemented for REST inserts: it returns the new <code>Id</code> for a single-row <code>INSERT</code>, and only the last <code>Id</code> for a multi-row <code>INSERT</code>. It does not report keys for Bulk API inserts or <code>executeBatch()</code>. Don't gate on the capability flag.</li>
   <li><strong>Thread safety.</strong> <code>Connection</code> is thread-safe: pool maintenance threads may call <code>isValid()</code>, <code>close()</code>, or <code>abort()</code> concurrently with application threads. <code>Statement</code> and <code>ResultSet</code> are single-thread-use, except that <code>close()</code> and <code>cancel()</code> are safe from another thread. <code>DatabaseMetaData</code> is safe for concurrent metadata access.</li>
 </ul>
 
 <div class="callout good">
   <span class="tag">Supported, in case you expected otherwise</span>
-  <p><code>INTERSECT</code> and <code>EXCEPT</code> are fully implemented and execute client-side. A simple <code>IN (SELECT ...)</code> predicate (no <code>DISTINCT</code>/<code>GROUP BY</code>/<code>HAVING</code>/<code>LIMIT</code>/<code>OFFSET</code>/JOIN in the subquery) is pushed down as a <strong>native SOQL semi-join</strong>; a more complex <code>IN</code> subquery, or any <code>EXISTS(...)</code>, runs client-side.</p>
+  <p><code>INTERSECT</code> and <code>EXCEPT</code> are implemented and execute client-side with distinct-row semantics; <code>INTERSECT ALL</code> and <code>EXCEPT ALL</code> parse, but the <code>ALL</code> is ignored. A simple <code>IN (SELECT ...)</code> predicate (no <code>DISTINCT</code>/<code>GROUP BY</code>/<code>HAVING</code>/<code>LIMIT</code>/<code>OFFSET</code>/JOIN in the subquery) is pushed down as a <strong>native SOQL semi-join</strong>.</p>
 </div>
 </section>
 

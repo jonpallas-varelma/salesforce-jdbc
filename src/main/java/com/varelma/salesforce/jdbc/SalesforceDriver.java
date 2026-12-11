@@ -13,12 +13,14 @@ import java.sql.SQLException;
  *
  * <h2>URL Format</h2>
  * <pre>
- *   jdbc:salesforce:&lt;instance_url&gt;
+ *   jdbc:salesforce:&lt;login_url&gt;
  * </pre>
  * Example: {@code jdbc:salesforce:https://my.salesforce.com}
  * <p>
- * The bare form {@code jdbc:salesforce} (no host) is also accepted; the login host must then
- * be supplied via the {@code loginUrl} property.
+ * The host part is used as the OAuth login URL when no {@code loginUrl} property is set. The
+ * forms {@code jdbc:salesforce:} and {@code jdbc:salesforce} (no host) are also accepted; the
+ * login host then comes from the {@code loginUrl} property, or defaults to
+ * {@code https://login.salesforce.com}.
  * </p>
  *
  * <h2>Supported Properties</h2>
@@ -36,6 +38,8 @@ import java.sql.SQLException;
  *   <li>{@code useBulkApi} - Use Bulk API 2.0 for bulk operations ("true" or "false")</li>
  *   <li>{@code bulkThreshold} - Row count threshold for using Bulk API (default: 200)</li>
  *   <li>{@code bulkPollIntervalMs} - Poll interval in milliseconds for Bulk API (default: 2000)</li>
+ *   <li>{@code bulkMaxPollMs} - Ceiling in milliseconds on polling one Bulk API job (default: 300000)</li>
+ *   <li>{@code loginTimeout} - Connect timeout in whole seconds for every HTTP request (default: none)</li>
  * </ul>
  *
  * <h2>Driver Registration</h2>
@@ -43,9 +47,9 @@ import java.sql.SQLException;
  * registration call is required.
  *
  * <h2>Thread Safety</h2>
- * This driver is thread-safe. Multiple threads can create connections concurrently.
- * However, individual {@link Connection}, {@link java.sql.Statement}, and
- * {@link java.sql.ResultSet} instances are NOT thread-safe.
+ * This driver is thread-safe, and so is each {@link Connection}. Individual
+ * {@link java.sql.Statement} and {@link java.sql.ResultSet} instances are single-thread-use,
+ * except that {@code close()} and {@code cancel()} may be called from another thread.
  *
  * @see SalesforceConnection
  * @see java.sql.Driver
