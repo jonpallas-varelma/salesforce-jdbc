@@ -23,9 +23,8 @@ import static com.varelma.salesforce.jdbc.sql.SqlTokenType.*;
  *   <li>JOINs: INNER, LEFT, RIGHT, FULL OUTER, CROSS</li>
  *   <li>Set operations: UNION, INTERSECT, EXCEPT with ALL variant</li>
  *   <li>Subqueries in WHERE (IN/EXISTS) and SELECT (scalar) clauses. Note: derived-table
- *       subqueries in the FROM clause are not currently supported.</li>
- *   <li>Common table expressions: WITH clause</li>
- *   <li>Window functions: OVER, PARTITION BY, ORDER BY</li>
+ *       subqueries in the FROM clause, common table expressions (WITH), and window
+ *       functions (OVER) are not supported.</li>
  *   <li>Aggregate functions: COUNT, SUM, AVG, MIN, MAX, GROUP_CONCAT, etc.</li>
  *   <li>Expressions: BETWEEN, IN, CASE/WHEN, CAST, arithmetic, string, and comparison operators</li>
  *   <li>Sorting and grouping: ORDER BY, GROUP BY, HAVING</li>

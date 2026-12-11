@@ -267,7 +267,7 @@
 
 <div class="callout good">
   <span class="tag">How this guide was built</span>
-  <p>Every property, default, and error message on this page was independently re-verified by reading the driver's current source (not just prior documentation). Where the project's README made a claim that no longer matches the code — e.g. the vault file's encryption status, one LEFT JOIN example, and the INTERSECT/EXCEPT limitation — this guide calls it out explicitly in a <strong>Corrected</strong> callout rather than repeating it.</p>
+  <p>Every property, default, and error message on this page was verified by reading the driver's source, not copied from earlier documentation. Behaviour that is easy to get wrong is flagged in a <strong>Gotcha</strong> or <strong>Note</strong> callout.</p>
 </div>
 
 <section id="overview">
@@ -347,7 +347,7 @@ try (Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);
 
 <section id="connection-properties">
 <h2>6. Connection Properties Reference</h2>
-<p>This table lists every property the driver actually reads from <code>Properties</code>, verified directly against source — including two that are not mentioned in the project README.</p>
+<p>This table lists every property the driver actually reads from <code>Properties</code>, verified directly against source.</p>
 <table>
 <thead><tr><th>Property</th><th>Required</th><th>Default</th><th>Description</th></tr></thead>
 <tbody>
@@ -373,10 +373,6 @@ try (Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);
   <p>This property sets the connect timeout on the connection's single shared <code>HttpClient</code> instance, which is reused for <em>every</em> HTTP call the connection ever makes — not only the initial OAuth token request. Setting <code>loginTimeout=5</code> bounds the TCP/TLS connect phase of every query, DML call, and Bulk API request for the connection's entire lifetime. Values are parsed with <code>Integer.parseInt(value.trim())</code>; anything unparsable or ≤ 0 is silently ignored (no exception), leaving the JVM/OS default in effect.</p>
 </div>
 
-<div class="callout">
-  <span class="tag">Corrected</span>
-  <p>The project README's connection-properties table omits <code>loginTimeout</code> and <code>bulkMaxPollMs</code> entirely, even though both are read directly by the connection constructor and by <code>SalesforceStatement</code> respectively. Both are included above.</p>
-</div>
 </section>
 
 <section id="authentication">
@@ -431,10 +427,6 @@ openssl pkcs8 -topk8 -nocrypt -in pkcs1-key.pem -out server.key.pem
 
 # Derive the matching public-key certificate for the Connected App's JWT config:
 openssl req -new -x509 -key server.key.pem -out server.crt -days 365</code></pre></div>
-<div class="callout">
-  <span class="tag">Corrected</span>
-  <p><code>SalesforceConnection.java</code>'s own class-level Javadoc comment (a stale doc comment, not user-facing behavior) claims the JWT flow needs <code>jwtKeystore</code>, <code>jwtKeystorePassword</code>, <code>jwtKeyPassword</code>, and <code>jwtSubject</code> properties. None of those property names exist anywhere in the implementation — the real, working set is <code>clientId</code> / <code>username</code> / <code>privateKey</code>, as shown above.</p>
-</div>
 
 <h3 id="auth-client-credentials">7.3 Client Credentials Flow</h3>
 <p>No user context at all — only <code>clientId</code> and <code>clientSecret</code>.</p>
@@ -473,9 +465,9 @@ Connection conn = DriverManager.getConnection("jdbc:salesforce:", props);</code>
 </tbody>
 </table>
 
-<div class="callout danger">
-  <span class="tag">Corrected — this is the opposite of what the README says</span>
-  <p>The project README's "Known Limitations" section states the vault is "currently stored unencrypted" and lists encrypted vault storage as a future roadmap item. <strong>That is no longer true.</strong> <code>VaultReader</code> already implements full AES-256-GCM encryption for any path ending in <code>.enc</code>. Worse, the README's own vault example tells you to write <em>plaintext</em> JSON into a file literally named <code>vault.json.enc</code> — doing that will make the driver try to decrypt plaintext bytes as ciphertext, failing with one of the errors in the <a href="#troubleshooting">Troubleshooting</a> table below. Use the two variants below instead.</p>
+<div class="callout warn">
+  <span class="tag">Gotcha — the <code>.enc</code> suffix decides the format</span>
+  <p>Any path ending in <code>.enc</code> is decrypted with AES-256-GCM, whatever the file actually contains. Writing <em>plaintext</em> JSON into a file named <code>vault.json.enc</code> makes the driver try to decrypt plaintext bytes as ciphertext, failing with one of the errors in the <a href="#troubleshooting">Troubleshooting</a> table below. Use one of the two variants below.</p>
 </div>
 
 <h3>8.1 Plaintext vault (no <code>.enc</code> suffix)</h3>
@@ -676,8 +668,8 @@ cpds.getProperties().setProperty("loginUrl",      "https://login.salesforce.com"
 </div>
 
 <div class="callout">
-  <span class="tag">Corrected</span>
-  <p>The README's "up to 150 MB per job" figure describes a <em>Salesforce platform</em> limit — the driver itself performs no size validation, chunking, or truncation on the CSV payload. If you exceed platform limits, the failure surfaces as whatever HTTP error Salesforce's Bulk API returns, not a driver-level check.</p>
+  <span class="tag">Note</span>
+  <p>Bulk API 2.0's 150 MB per job ceiling is a <em>Salesforce platform</em> limit — the driver itself performs no size validation, chunking, or truncation on the CSV payload. If you exceed platform limits, the failure surfaces as whatever HTTP error Salesforce's Bulk API returns, not a driver-level check.</p>
 </div>
 
 <p>If a job doesn't reach a terminal state before <code>bulkMaxPollMs</code> elapses (5 minutes by default), the driver throws <code>SQLTimeoutException</code> and deliberately leaves the job running server-side rather than aborting it — aborting at that point would commit whatever partial data had already loaded while discarding the rest silently. Any other failure during upload/close/poll triggers a best-effort job abort.</p>
@@ -733,10 +725,6 @@ while (rs.next()) {
 <tr><td>Anything unrecognized</td><td>Text</td><td>Falls back to length 255.</td></tr>
 </tbody>
 </table>
-<div class="callout">
-  <span class="tag">Corrected</span>
-  <p>The project README's mapping table states <code>VARCHAR(n) &gt; 255</code> gets <code>length = n</code> unconditionally and omits <code>BIGINT</code> and <code>BLOB</code> entirely. The table above reflects the actual clamping logic and adds the missing rows.</p>
-</div>
 
 <h4>Constraints</h4>
 <p><code>PRIMARY KEY</code> columns get both <code>unique=true</code> and <code>externalId=true</code> on the underlying <code>CustomField</code> (making them usable as an Upsert external ID). <code>UNIQUE</code> columns get <code>unique=true</code> only. <code>FOREIGN KEY</code> constraints are parsed but not enforced — informational only.</p>
@@ -822,7 +810,7 @@ String result = cs.getString(1);</code></pre></div>
 <h2>16. Known Limitations</h2>
 <ul>
   <li><strong>No transactions.</strong> <code>setAutoCommit(false)</code>, <code>commit()</code>, and <code>rollback()</code> all throw <code>SQLException</code> — the connection is always in auto-commit mode.</li>
-  <li><strong>No CTEs or window functions.</strong> <code>WITH</code> and <code>OVER</code>/<code>PARTITION BY</code> are not implemented, despite appearing in one internal class-level doc comment — there is no token support for either anywhere in the tokenizer.</li>
+  <li><strong>No CTEs or window functions.</strong> <code>WITH</code> and <code>OVER</code>/<code>PARTITION BY</code> are not implemented — the tokenizer has no tokens for either.</li>
   <li><strong>No derived-table subqueries in <code>FROM</code>.</strong> <code>FROM (SELECT ...) t</code> is not supported; only plain table/alias references are accepted there.</li>
   <li><strong>JOIN-to-SOQL translation is narrower than "FK = Id" implies.</strong> Beyond the join shape, translation also requires: no <code>GROUP BY</code>/<code>DISTINCT</code>/<code>HAVING</code>, every SELECT item a bare column or function call (no <code>*</code>, <code>CASE</code>, <code>CAST</code>, arithmetic, or subqueries anywhere in SELECT/WHERE/HAVING/ORDER BY), and — for <code>LEFT JOIN</code> specifically — the child (FK-holding) table must be the <code>FROM</code>/primary table. A "parent-driven" LEFT JOIN (parent as <code>FROM</code>, child in the <code>LEFT JOIN</code> clause) always falls back to client-side execution, even though results are still correct.</li>
   <li><strong>DDL is non-transactional</strong> and <code>RENAME COLUMN</code> is unsupported (see <a href="#ddl">DDL</a>).</li>
@@ -834,8 +822,8 @@ String result = cs.getString(1);</code></pre></div>
 </ul>
 
 <div class="callout good">
-  <span class="tag">Also corrected in this pass</span>
-  <p>Two README claims that are simply <strong>wrong</strong> as of the current source, beyond what's already called out above: (1) <code>INTERSECT</code>/<code>EXCEPT</code> are <strong>fully implemented</strong> and execute correctly client-side — they do not throw <code>SQLException</code> as previously documented. (2) A simple <code>IN (SELECT ...)</code> predicate (no <code>DISTINCT</code>/<code>GROUP BY</code>/<code>HAVING</code>/<code>LIMIT</code>/<code>OFFSET</code>/JOIN in the subquery) is actually pushed down as a <strong>native SOQL semi-join</strong>, not forced client-side — only <code>EXISTS(...)</code> is unconditionally client-side.</p>
+  <span class="tag">Supported, in case you expected otherwise</span>
+  <p><code>INTERSECT</code> and <code>EXCEPT</code> are fully implemented and execute client-side. A simple <code>IN (SELECT ...)</code> predicate (no <code>DISTINCT</code>/<code>GROUP BY</code>/<code>HAVING</code>/<code>LIMIT</code>/<code>OFFSET</code>/JOIN in the subquery) is pushed down as a <strong>native SOQL semi-join</strong>; a more complex <code>IN</code> subquery, or any <code>EXISTS(...)</code>, runs client-side.</p>
 </div>
 </section>
 

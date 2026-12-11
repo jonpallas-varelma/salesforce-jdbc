@@ -30,8 +30,9 @@ import java.util.zip.GZIPInputStream;
  * <ul>
  *   <li>For username-password flow: requires {@code username}, {@code password},
  *       {@code clientId}, and {@code clientSecret}</li>
- *   <li>For JWT flow: requires {@code jwtKeystore}, {@code jwtKeystorePassword},
- *       {@code jwtKeyPassword}, and {@code jwtSubject}</li>
+ *   <li>For JWT flow: requires {@code clientId}, {@code username}, and {@code privateKey}
+ *       (PEM-encoded PKCS#8)</li>
+ *   <li>For client-credentials flow: requires {@code clientId} and {@code clientSecret}</li>
  * </ul>
  * Tokens are automatically refreshed on 401 responses.
  *
